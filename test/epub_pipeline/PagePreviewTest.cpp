@@ -89,9 +89,10 @@ struct Compared {
 // Every page of `section` against its preview under the same settings; and laid out otherwise, which must give a page
 // that starts at the same text.
 void compare(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& renderer, Compared& out,
-             const std::string& name) {
+             const std::string& name, const bool pageFill = false) {
   // A small page: as many page starts in as many places as the corpus gives.
-  const Section::BuildParams p = params(300, 240);
+  Section::BuildParams p = params(300, 240);
+  p.pageFill = pageFill;
   Section::BuildParams other = params(260, 240);
   other.lineCompression = TextScale::percent(130);
   other.extraParagraphSpacing = true;
@@ -381,7 +382,8 @@ std::string document(const std::string& body) { return "<html><body>" + body + "
 
 }  // namespace
 
-TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) {
+namespace {
+void compareTheCorpus(const bool pageFill) {
   const fs::path work = fs::temp_directory_path() / ("page_preview_corpus_" + std::to_string(getpid()));
   fs::remove_all(work);
   fs::create_directories(work);
@@ -398,8 +400,8 @@ TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) {
     GfxRenderer renderer;
     Compared here;
     for (int spine = 0; spine < epub->getSpineItemsCount(); ++spine) {
-      compare(epub, spine, renderer, here, book.stem().string());
-      if (HasFatalFailure()) return;
+      compare(epub, spine, renderer, here, book.stem().string(), pageFill);
+      if (testing::Test::HasFatalFailure()) return;
     }
     if (getenv("PREVIEW_DIFFS") && here.same != here.pages) {
       std::cerr << "\n@@ " << book.stem().string() << ": " << here.same << " of " << here.pages << "\n"
@@ -416,6 +418,10 @@ TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) {
   EXPECT_LE(all.pages - all.same, 85) << "PREVIEW_DIFFS=1 prints them";
   fs::remove_all(work);
 }
+}  // namespace
+
+TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) { compareTheCorpus(/*pageFill=*/false); }
+TEST(PagePreview, IsThePageItselfWithPageFillThroughoutTheCorpus) { compareTheCorpus(/*pageFill=*/true); }
 
 // The lines of a table's cells: in a grid, whose rows a page has whole, and in rows set as paragraphs, whose lines the
 // pages are cut between. The preview starts at any of them, and has to break the cell where the page does.
@@ -1034,9 +1040,25 @@ TEST(PagePreviewFinder, KeepsARowsPictureUntilTheTableEnds) {
 
 TEST(PagePreviewFinder, FailsPastTheEndAndOnWhatDoesNotParse) {
   EXPECT_FALSE(placeOf("<html><body><p>One</p></body></html>", 3).found);
-  EXPECT_FALSE(placeOf("<html><body><p>One</i></p><p>two</p></body></html>", 4).found);
+  EXPECT_FALSE(placeOf("<html><body><p>One<!-- </p><p>two</p></body></html>", 4).found);
+  EXPECT_TRUE(placeOf("<html><body><p>One</i></p><p>two</p></body></html>", 4).found)
+      << "read past, as the layout does";
   PagePreviewFinder finder;
   EXPECT_FALSE(finder.begin("/nothing/here.xhtml", 3, PagePreviewFinder::Starts::Text));
+}
+
+// What is open at the page is read again from its start tags' places in the source: not where the source has no such
+// tag there, or one that is not read the same way alone.
+TEST(PagePreviewFinder, FailsWhereAnErrorsRepairNeedsWhatCameBefore) {
+  const std::string good = "<html><body><p>One</p><p>two</p></body></html>";
+  EXPECT_TRUE(placeOf(good, 4).found);
+  for (const std::string& broken :
+       {std::string("<h1></h1><p>One</p><p>two</p>"),  // the <body> is not in the source
+        std::string("<html><body><p class='a>One</p><p class='b'>two</p></body></html>"),  // the text was the value's
+        std::string("<html><body class=a'b><p>One</p><p>two</p></body></html>"),
+        std::string("<html><body></i><p>One<p>two</body></html>")}) {
+    EXPECT_FALSE(placeOf(broken, 4).found) << broken;
+  }
 }
 
 TEST(PagePreviewFinder, ReadsALongChapterInSteps) {

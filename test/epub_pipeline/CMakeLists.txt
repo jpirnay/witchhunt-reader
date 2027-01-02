@@ -174,6 +174,7 @@ add_executable(EpubPipelineTest
   TableRowInCellTest.cpp
   LostInChapterTest.cpp
   TableLinksTest.cpp
+  LinkNameTest.cpp
   AfterPictureTest.cpp
   LooseTextTest.cpp
   SpaceAroundTest.cpp
@@ -193,6 +194,7 @@ add_executable(EpubPipelineTest
   ImageManifestTest.cpp
   ImageWrapperWidthTest.cpp
   ViewportUnitsTest.cpp
+  FloatLinesTest.cpp
   InlineImageTest.cpp
   BookAlignmentLayoutTest.cpp
   HeadingBlockLayoutTest.cpp
@@ -210,6 +212,7 @@ add_executable(EpubPipelineTest
   NoBreakGroupTest.cpp
   ListMarkerTest.cpp
   KeepTogetherTest.cpp
+  PageFillTest.cpp
   NativeSizeLayoutTest.cpp
   RootFontSizeTest.cpp
   PrefixedPackageTest.cpp
@@ -222,6 +225,7 @@ add_executable(EpubPipelineTest
   WhiteSpaceLayoutTest.cpp
   CodeStyleLayoutTest.cpp
   TextTransformLayoutTest.cpp
+  TextSpacingLayoutTest.cpp
   WideWordLayoutTest.cpp
   InitialLetterLayoutTest.cpp
   LayoutGapsInteractionTest.cpp
@@ -269,6 +273,7 @@ add_executable(EpubPipelineTest
   SameBookTest.cpp
   ProgressMapperTest.cpp
   ProgressMapperRoundTripTest.cpp
+  KOReaderPositionsTest.cpp
   XPathExtractionTest.cpp
   VisibleTextTest.cpp
   VisibleTextOffsetLutTest.cpp
@@ -277,6 +282,7 @@ add_executable(EpubPipelineTest
   CssSheetRangesTest.cpp
   CssReadFailureTest.cpp
   ArchiveReadErrorTest.cpp
+  ArenaPagesTest.cpp
   BodySizeTest.cpp
   FirstOpenIndexingTest.cpp
   FirstChapterTest.cpp

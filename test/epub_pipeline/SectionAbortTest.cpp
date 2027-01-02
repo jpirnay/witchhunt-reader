@@ -24,6 +24,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "PipelineRunner.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -32,7 +33,7 @@ namespace {
 constexpr int kSpineIndex = 0;
 
 std::string freshCacheDir(const std::string& tag) {
-  const auto dir = fs::temp_directory_path() / "section_abort_test" / tag;
+  const auto dir = hostTempDir() / "section_abort_test" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir.string();

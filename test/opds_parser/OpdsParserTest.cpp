@@ -67,6 +67,13 @@ std::vector<OpdsEntry> parseFeed(const char* xml, OpdsParser& parser) {
 }
 }  // namespace
 
+// A login page in place of the feed is no feed without entries.
+TEST(OpdsParser, AWebPageIsNoFeed) {
+  OpdsParser parser;
+  parseFeed("<html><head><title>Log in</title></head><body><p>Name<br></p><input type=text></body></html>", parser);
+  EXPECT_TRUE(parser.error());
+}
+
 TEST(OpdsParser, EpubExtension) {
   OpdsEntry entry;
   ASSERT_TRUE(parseSingleBookEntry(entry, "/books/example.epub"));
@@ -89,6 +96,25 @@ TEST(OpdsParser, SlashTerminatedKepubPath) {
   OpdsEntry entry;
   ASSERT_TRUE(parseSingleBookEntry(entry, "/opds/download/6516/kepub/"));
   ASSERT_TRUE(assertSingleFormat(entry, "kepub", ".kepub.epub"));
+}
+
+TEST(OpdsParser, QueryAndFragmentAreStrippedBeforeSuffixMatch) {
+  OpdsEntry entry;
+  ASSERT_TRUE(parseSingleBookEntry(entry, "/books/example.kepub.epub?raw=1"));
+  ASSERT_TRUE(assertSingleFormat(entry, "kepub", ".kepub.epub"));
+  EXPECT_EQ(entry.acquisitionLinks[0].href, "/books/example.kepub.epub?raw=1");
+
+  ASSERT_TRUE(parseSingleBookEntry(entry, "/opds/download/6516/kepub/?token=abc#top"));
+  ASSERT_TRUE(assertSingleFormat(entry, "kepub", ".kepub.epub"));
+
+  ASSERT_TRUE(parseSingleBookEntry(entry, "/books/comic.xtc?raw=1", "application/octet-stream"));
+  ASSERT_TRUE(assertSingleFormat(entry, "xtc", ".xtc"));
+
+  ASSERT_TRUE(parseSingleBookEntry(entry, "/books/comic.xtc?raw=1", "application/x-xtc"));
+  ASSERT_TRUE(assertSingleFormat(entry, "xtc", ".xtc"));
+
+  ASSERT_TRUE(parseSingleBookEntry(entry, "/books/comic.xtch#v2", "application/x-xtch"));
+  ASSERT_TRUE(assertSingleFormat(entry, "xtch", ".xtch"));
 }
 
 TEST(OpdsParser, DistinctAcquisitionFormatsRemainSeparate) {

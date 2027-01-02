@@ -21,13 +21,14 @@
 #include "Epub/Section.h"
 #include "Epub/blocks/ImageBlock.h"
 #include "GfxRenderer.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
 namespace {
 
 std::string freshDir(const std::string& tag) {
-  const auto dir = fs::temp_directory_path() / "low_heap_load_test" / tag;
+  const auto dir = hostTempDir() / "low_heap_load_test" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir.string();

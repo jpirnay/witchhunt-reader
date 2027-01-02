@@ -151,13 +151,15 @@ class HttpDownloader {
    *
    * httpStatus, when given, receives the status of the server's last answer (the one a redirect
    * ends at), or 0 when none came: a failed download can say what the server said.
+   * finalUrl, when given, receives the effective URL after any redirects (empty when none was
+   * recorded).
    */
   static DownloadError downloadToFile(const std::string& url, const std::string& destPath,
                                       ProgressCallback progress = nullptr, const std::string& username = "",
                                       const std::string& password = "",
                                       TlsPolicy tls = TlsPolicy::VerifiedThenUnverified,
                                       const RedirectFilter& redirectAllowed = {}, const Headers& headers = {},
-                                      int* httpStatus = nullptr);
+                                      int* httpStatus = nullptr, std::string* finalUrl = nullptr);
 
   /**
    * One request with any method, for the plugin relay: `headers` and `body` go out with it, the

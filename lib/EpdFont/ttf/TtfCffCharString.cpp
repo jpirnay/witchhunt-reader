@@ -5,6 +5,7 @@
 #include "TtfFace.h"
 #include "TtfFixed.h"
 #include "TtfGrays.h"  // FT_Vector and the curve tags
+#include "TtfOutlineStream.h"
 #include "TtfRasterizer.h"
 
 namespace ttf {
@@ -186,12 +187,15 @@ class Interpreter {
   // --- The outline builder (psft.c, psobjs.c) ---
   bool checkPoints(uint32_t count);
   void addPoint(Point p, bool on);
+  void give(int32_t x, int32_t y, bool on);
+  void giveHeld(uint16_t closing);
   bool addPoint1(Point p);
   bool startPoint(Point p);
   void builderMoveTo();
   void builderLineTo(Point p0, Point p1);
   void builderCubeTo(Point p0, Point p1, Point p2, Point p3);
   void closeContour();
+  void finishContour();
 
   FontBytes& bytes_;
   const Face& face_;
@@ -336,7 +340,10 @@ Status Interpreter::run(const uint32_t offset, const uint32_t length) {
     }
     step(op);
   }
-  if (ok()) closeContour();  // cf2_outline_close
+  if (ok()) {
+    closeContour();  // cf2_outline_close
+    finishContour();
+  }
   return status_;
 }
 
@@ -940,20 +947,47 @@ void Interpreter::pushQueued() {
 // --- The outline builder ---
 
 bool Interpreter::checkPoints(const uint32_t count) {
-  if (uint32_t{out_.numPoints} + count > out_.maxPoints) {
-    fail(Status::Unsupported);  // more points than the scratch arrays hold
+  if (uint32_t{out_.numPoints} + count > UINT16_MAX) {
+    fail(Status::Unsupported);  // more points than FreeType's outline counts
     return false;
   }
   return true;
 }
 
-// ps_builder_add_point: cf2's 16.16 device coordinates at 1/64, `>> 10`, are integer font units.
+void Interpreter::give(const int32_t x, const int32_t y, const bool on) {
+  if (!out_.stopped && !out_.sink.point(x, y, on ? FT_CURVE_TAG_ON : FT_CURVE_TAG_CUBIC)) {
+    out_.stopped = finished_ = true;
+  }
+}
+
+// ps_builder_add_point: cf2's 16.16 device coordinates at 1/64, `>> 10`, are integer font units. A point on the
+// contour's first is held back: closing the contour may still take it away.
 void Interpreter::addPoint(const Point p, const bool on) {
-  FT_Vector& point = out_.points[out_.numPoints];
-  point.x = p.x >> 10;
-  point.y = p.y >> 10;
-  out_.tags[out_.numPoints] = on ? FT_CURVE_TAG_ON : FT_CURVE_TAG_CUBIC;
+  const int32_t x = p.x >> 10;
+  const int32_t y = p.y >> 10;
   ++out_.numPoints;
+  if (!out_.open) {
+    out_.open = true;
+    out_.begun = false;
+    out_.closing = 0;
+    out_.firstX = x;
+    out_.firstY = y;
+    return;
+  }
+  if (on && x == out_.firstX && y == out_.firstY) {
+    ++out_.closing;
+    return;
+  }
+  if (!out_.begun || out_.closing > 0) giveHeld(out_.closing);
+  give(x, y, on);
+}
+
+// The contour's first point, unless the sink has it, and `closing` of those on it.
+void Interpreter::giveHeld(uint16_t closing) {
+  if (!out_.begun) ++closing;
+  for (; closing > 0; --closing) give(out_.firstX, out_.firstY, true);
+  out_.begun = true;
+  out_.closing = 0;
 }
 
 bool Interpreter::addPoint1(const Point p) {
@@ -962,16 +996,10 @@ bool Interpreter::addPoint1(const Point p) {
   return true;
 }
 
-// ps_builder_start_point and ps_builder_add_contour: a contour begins with the point the path left from; the one
-// before it ends at the last point.
+// ps_builder_start_point: a contour begins with the point the path left from.
 bool Interpreter::startPoint(const Point p) {
   d_.pathBegun = true;
-  if (out_.numContours >= out_.maxContours) {
-    fail(Status::Unsupported);  // more contours than the scratch arrays hold
-    return false;
-  }
-  if (out_.numContours > 0) out_.contours[out_.numContours - 1] = static_cast<unsigned short>(out_.numPoints - 1);
-  ++out_.numContours;
+  finishContour();
   return addPoint1(p);
 }
 
@@ -996,35 +1024,31 @@ void Interpreter::builderCubeTo(const Point p0, const Point p1, const Point p2, 
   addPoint(p3, true);
 }
 
-// ps_builder_close_contour: a contour that got no point is dropped; the last point goes when it is on the curve and
-// equal to the first; a contour left with one point is dropped.
-void Interpreter::closeContour() {
-  const int first = out_.numContours <= 1 ? 0 : out_.contours[out_.numContours - 2] + 1;
-  if (out_.numContours > 0 && first == out_.numPoints) {
-    --out_.numContours;
-    return;
-  }
-  if (out_.numPoints > 1) {
-    const FT_Vector& p1 = out_.points[first];
-    const FT_Vector& p2 = out_.points[out_.numPoints - 1];
-    if (p1.x == p2.x && p1.y == p2.y && out_.tags[out_.numPoints - 1] == FT_CURVE_TAG_ON) --out_.numPoints;
-  }
-  if (out_.numContours > 0) {
-    if (first == out_.numPoints - 1) {
-      --out_.numContours;
-      --out_.numPoints;
+// ps_builder_close_contour: the last point goes when it is on the curve and equal to the first. A path may close its
+// contour again before the next begins, and then another goes: counted here, done by finishContour().
+void Interpreter::closeContour() { ++out_.closes; }
+
+// The contour before has all its points. One left with a single point is dropped.
+void Interpreter::finishContour() {
+  const uint16_t gone = out_.closing < out_.closes ? out_.closing : out_.closes;
+  const auto left = static_cast<uint16_t>(out_.closing - gone);
+  if (out_.open) {
+    out_.numPoints -= gone;
+    if (out_.begun || left > 0) {
+      if (!out_.begun || left > 0) giveHeld(left);
+      if (!out_.stopped && !out_.sink.endContour()) out_.stopped = finished_ = true;
     } else {
-      out_.contours[out_.numContours - 1] = static_cast<unsigned short>(out_.numPoints - 1);
+      --out_.numPoints;
     }
   }
+  out_.open = false;
+  out_.closes = 0;
 }
 
 }  // namespace
 
 Status runCharString(FontBytes& bytes, const Face& face, const CffGlyphSource& glyph, CffDecoder* decoder,
                      CffOutline* out) {
-  out->numPoints = 0;
-  out->numContours = 0;
   if (face.outlines != Face::Outlines::Cff) return Status::Malformed;
   Interpreter interpreter(bytes, face, glyph.localSubrs, *decoder, *out);
   Status status = interpreter.run(glyph.offset, glyph.length);
@@ -1032,10 +1056,6 @@ Status runCharString(FontBytes& bytes, const Face& face, const CffGlyphSource& g
     status = Status::Transient;
   } else if (status == Status::Ok && bytes.outOfRange()) {
     status = Status::Malformed;  // a read past the font
-  }
-  if (status != Status::Ok) {
-    out->numPoints = 0;
-    out->numContours = 0;
   }
   return status;
 }

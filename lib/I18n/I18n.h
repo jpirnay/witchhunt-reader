@@ -3,7 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "I18nKeys.h"
+// In angle brackets, as I18nStrings.h in I18n.cpp: quotes take the copy in this folder, the firmware's, in a host test
+// too, and the tests generate their own (test/CMakeLists.txt, "Generated I18n headers").
+#include <I18nKeys.h>
 
 namespace FlashLangPartition {
 class SlotWriter;

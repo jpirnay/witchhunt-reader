@@ -185,41 +185,41 @@ SPINE 3 href=OEBPS/chapter4.xhtml pages=1 truncated=0 cssFallback=0
    W x=330 s=0 z=100 t=inside
    W x=387 s=0 z=100 t=a
    W x=407 s=0 z=100 t=raised
-  LINE y=62 x=0 align=0 mult=1.000 hfid=0 words=14
+  LINE y=62 x=0 align=0 mult=1.000 hfid=0 words=15
    W x=0 s=0 z=100 t=run
    W x=30 s=16 z=50 t=lifted
-   W x=65 s=4 z=50 t=4
-   W x=79 s=18 z=50 t=(The
-   W x=107 s=18 z=50 t=fourth
-   W x=148 s=18 z=50 t=note,
-   W x=182 s=18 z=50 t=whose
-   W x=215 s=18 z=50 t=caller
-   W x=251 s=18 z=50 t=cancels
-   W x=292 s=18 z=50 t=the
-   W x=317 s=18 z=50 t=surrounding
-   W x=379 s=18 z=50 t=sup.)
-   W x=412 s=16 z=50 t=back
-   W x=438 s=16 z=50 t=down
+   W x=61 s=4 z=50 t=4
+   W x=71 s=18 z=50 t=(The
+   W x=95 s=18 z=50 t=fourth
+   W x=132 s=18 z=50 t=note,
+   W x=162 s=18 z=50 t=whose
+   W x=191 s=18 z=50 t=caller
+   W x=223 s=18 z=50 t=cancels
+   W x=260 s=18 z=50 t=the
+   W x=281 s=18 z=50 t=surrounding
+   W x=339 s=18 z=50 t=sup.)
+   W x=368 s=16 z=50 t=back
+   W x=390 s=16 z=50 t=down
+   W x=414 s=0 z=100 t=must
   LINE y=86 x=0 align=0 mult=1.000 hfid=0 words=9
-   W x=0 s=0 z=100 t=must
-   W x=46 s=0 z=100 t=drop
-   W x=86 s=0 z=100 t=back
-   W x=125 s=0 z=100 t=to
-   W x=153 s=0 z=100 t=the
-   W x=190 s=0 z=100 t=baseline
-   W x=267 s=0 z=100 t=instead
-   W x=338 s=0 z=100 t=of
-   W x=366 s=0 z=100 t=inheriting
-  LINE y=110 x=0 align=0 mult=1.000 hfid=0 words=9
-   W x=0 s=0 z=100 t=the
-   W x=37 s=0 z=100 t=sup,
-   W x=77 s=0 z=100 t=which
-   W x=126 s=0 z=100 t=is
-   W x=147 s=0 z=100 t=what
-   W x=193 s=0 z=100 t=an
-   W x=222 s=0 z=100 t=explicit
-   W x=288 s=0 z=100 t=cancel
-   W x=349 s=0 z=100 t=means.
+   W x=0 s=0 z=100 t=drop
+   W x=41 s=0 z=100 t=back
+   W x=81 s=0 z=100 t=to
+   W x=110 s=0 z=100 t=the
+   W x=148 s=0 z=100 t=baseline
+   W x=226 s=0 z=100 t=instead
+   W x=298 s=0 z=100 t=of
+   W x=327 s=0 z=100 t=inheriting
+   W x=424 s=0 z=100 t=the
+  LINE y=110 x=0 align=0 mult=1.000 hfid=0 words=8
+   W x=0 s=0 z=100 t=sup,
+   W x=40 s=0 z=100 t=which
+   W x=89 s=0 z=100 t=is
+   W x=110 s=0 z=100 t=what
+   W x=156 s=0 z=100 t=an
+   W x=185 s=0 z=100 t=explicit
+   W x=251 s=0 z=100 t=cancel
+   W x=312 s=0 z=100 t=means.
   FN n=4 href=notes.xhtml#n4
 SPINE 4 href=OEBPS/notes.xhtml pages=1 truncated=0 cssFallback=0
  PAGE 0 elements=7 footnotes=0

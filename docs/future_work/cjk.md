@@ -77,14 +77,6 @@ touch the hosted `.otf` families; it hits a CJK font that a reader converts to `
 - **Next step:** read the table in place when it sits 4-byte aligned in the mapped partition, and keep the heap
   copy for an unaligned one. Then check that a Japanese `.cpfont` keeps pre-rendering on.
 
-### 龘 in Noto Serif TC
-
-**Parked.** U+9F98 has 621 points, over the rasterizer's scratch cap of 512 (`ttf::kMaxScratchPoints`), and draws as
-missing in either outline format (cjk-ttf-fonts.md 9.2). A larger block for every family is not worth one glyph. A Hong
-Kong or full-set family would need it.
-
-**Next step.** Raise the cap only if such a family is added.
-
 ## Font Manager follow-ups
 
 **Open.** Left out of the CJK families' round (cjk-ttf-fonts.md 6.5). The update rule's accepted limits are in its
@@ -144,7 +136,7 @@ about every five reclaims; a reclaim itself takes about 150 ms.
 **Open.** How UI strings and book text draw in CJK: [../i18n.md](../i18n.md#chinese-japanese-and-korean).
 - **The reader's own passes keep their miss scratch on the heap** (its status-bar title): the reader keeps the
   secondary framebuffer for its grayscale passes, so its passes lend none (`ActivityManager`,
-  `lendFramebufferForGlyphs`). A scratch block planned for the UI's sizes (~9.4 KB against 17.4 KB) would halve it.
+  `lendFramebufferForGlyphs`). The block is 10 KB for every family, 20 KB on the boards with PSRAM.
 - **Bold UI text draws CJK in the regular weight.** A synthetic bold would be a 1 px double strike.
 - **The large UI step draws 12 pt CJK under 14 pt Latin headings** (decide). A 14 pt CJK size costs ~125 KB flat,
   ~60 KB compressed, and its active-language faces would need about another 64 KB page of the language pack slot.
@@ -221,6 +213,22 @@ A styled definition that falls back to plain text, CJK or not, is in [dictionary
 **Where.** `EpubReaderActivity` (`releasePageGlyphArena`, `preRenderMinFreeHeap`, `pageDrawsUnscaled`), `SdCardFont`
 (`setInkOnlyPrewarm`, `releasePageArenaIfAtLeast`).
 
+## A CJK line with Hebrew or Arabic in it
+
+A Chinese or Japanese line that holds a right-to-left word of two letters or more is set by the bidi line pass
+(`ParsedText::placeBidiLine`), which knows less of CJK than the ordinary line (`ParsedText::extractLine`):
+
+- **It can run past its measure.** The breakers count a mark at half its width where two meet and at a line's end, and
+  what push-in gives; the pass sets every piece whole. In the host tests' font `字」。של「字」。字字字` on 75 px ends at 100.
+  Next step: hand the pass the narrowed widths, the edge trims and the push-in shares, or let the breakers count such a
+  line at full widths.
+- **Its ruby and its emphasis dots are not drawn.** The pass records the frames of code runs only.
+- **It has no CJK-Latin gap, and its ideographs do not spread.** `BidiLine::Token` says "space before or not", so a CJK
+  seam arrives glued: a justified line puts all it lacks into the word spaces, and word selection takes every ideograph
+  for a part of the one before it.
+
+Rare: CJK books that quote Hebrew or Arabic.
+
 ## Smaller edge cases from the reviews
 
 None of these is visible in the test books. Each is a one-line note of the case and the symbol.
@@ -275,14 +283,16 @@ Japanese deinflection from its table is under [Dictionary on CJK pages](#diction
 
 ## A font with four styles that do not fit is left out whole (#1317)
 
-Planned for: 2.61. A TrueType or OpenType family with Regular, Bold, Italic and Bold Italic is not offered when its
-files do not fit in the font area, which happens with large Chinese fonts on the X3 and X4. Regular and Bold alone would
-often fit: they take 24 pages of the area by calculation, all four styles 40.
+A TrueType or OpenType family is not offered when its styles' tables do not fit in the font area. Four full Chinese
+styles of 8 pages (64 KB each) of tables do fit since one style is mapped at a time. The area itself is the limit now:
+the tables of all styles and at least 7 pages of the store's own in the X3's and X4's 46 pages (52 on the boards with
+PSRAM). By calculation a family of four styles with 10 pages each is still left out, where Regular and Bold alone would
+fit.
 
 - Where: the fit is asked while the card is read (`ttfFits_`, `lib/EpdFont/SdCardFontRegistry.cpp`), but with the glyph
   store open it always says yes, so the load has to leave out the same styles (`SdCardFontManager::loadTtf()`).
-- Next step: load Regular and Bold where four do not fit, and say so. Today a family copied by hand that does not fit
-  gets no message at all.
+- Next step: say on screen that a family copied by hand does not fit; today it gets no message at all. Then load Regular
+  and Bold where four do not fit, once a font turns up that needs it.
 - Characters that only the family's Regular has, in an italic passage, are the work of the reporter's own pull request
-  (#1317), which comes after 2.60. To look at with it: each different character that a style lacks takes a place in the
-  glyph store's index for every size (`TtfFont::hasGlyph()`); nobody has measured what that costs.
+  (#1317). To look at with it: each different character that a style lacks takes a place in the glyph store's index for
+  every size (`TtfFont::hasGlyph()`); nobody has measured what that costs.

@@ -13,6 +13,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "StoredZipWriter.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -25,7 +26,7 @@ class SpineCacheLayout : public testing::Test {
   fs::path work;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("spine_cache_layout_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
@@ -133,6 +134,29 @@ TEST_F(SpineCacheLayout, EvictionTrimsOnlyThatSpinesVariants) {
   ASSERT_TRUE(evicting.createSectionFile(params(470), {}, /*skipEviction=*/false));
   EXPECT_EQ(6, countVariants(bucket, 35));
   EXPECT_EQ(1, countVariants(bucket, 33)) << "evicted a neighbour's cache";
+}
+
+// A file of another section version is of no use to anyone, and its name may be one no layout has any more: a firmware
+// update would leave one for each chapter on the card.
+TEST_F(SpineCacheLayout, ABuildRemovesTheChaptersFilesOfAnotherVersion) {
+  GfxRenderer renderer;
+  auto epub = loadBook();
+  const std::string bucket = Epub::spineCacheDir(epub->getCachePath(), 35);
+  for (const int spine : {33, 35}) {
+    Section section(epub, spine, renderer);
+    ASSERT_TRUE(section.createSectionFile(params(), {}, /*skipEviction=*/true));
+  }
+  for (const char* name : {"/35_00000001.bin", "/35_00000002.bin", "/33_00000001.bin"}) {
+    std::ofstream(bucket + name, std::ios::binary) << static_cast<char>(Section::formatVersion() - 1) << "pages";
+  }
+  ASSERT_EQ(3, countVariants(bucket, 35));
+
+  Section section(epub, 35, renderer);
+  ASSERT_TRUE(section.createSectionFile(params(400), {}, /*skipEviction=*/false));
+  EXPECT_EQ(2, countVariants(bucket, 35)) << "this version's layout stays beside the new one";
+  EXPECT_FALSE(fs::exists(bucket + "/35_00000001.bin"));
+  EXPECT_FALSE(fs::exists(bucket + "/35_00000002.bin"));
+  EXPECT_TRUE(fs::exists(bucket + "/33_00000001.bin")) << "another chapter's goes with that chapter's build";
 }
 
 // The sleep screen reads a printed-page label straight from a spine's cache, now by walking that

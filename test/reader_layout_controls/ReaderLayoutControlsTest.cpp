@@ -71,6 +71,60 @@ TEST(ReaderLayoutControls, DarknessGoesFromLightToMaximumThoughLightIsStoredLast
   EXPECT_FALSE(ReaderLayout::press(values, Control::Darkness, +1, sizes()));
 }
 
+TEST(ReaderLayoutControls, TheWeightStepsFromNormalToItsHeaviestForAFontWithOutlines) {
+  const ReaderSizeList outlines = ReaderSizeList::native();
+  ReaderLayoutValues values = someValues();
+  EXPECT_FALSE(ReaderLayout::press(values, Control::Weight, -1, outlines));
+  for (const uint8_t weight : {CrossPointSettings::FONT_WEIGHT_HALF, CrossPointSettings::FONT_WEIGHT_ONE,
+                               CrossPointSettings::FONT_WEIGHT_ONE_AND_HALF}) {
+    EXPECT_TRUE(ReaderLayout::press(values, Control::Weight, +1, outlines));
+    EXPECT_EQ(values.fontWeight, weight);
+  }
+  EXPECT_FALSE(ReaderLayout::press(values, Control::Weight, +1, outlines));
+  EXPECT_TRUE(ReaderLayout::press(values, Control::Weight, -1, outlines));
+  EXPECT_EQ(values.fontWeight, CrossPointSettings::FONT_WEIGHT_ONE);
+}
+
+TEST(ReaderLayoutControls, AFontOfBitmapsHasNoWeightToStep) {
+  ReaderLayoutValues values = someValues();
+  values.fontWeight = CrossPointSettings::FONT_WEIGHT_ONE;  // chosen under another font: kept for it
+  const uint8_t files[] = {12, 14, 18};
+  for (const ReaderSizeList& bitmaps : {ReaderSizeList::builtin(), ReaderSizeList::forFamily(files, 3)}) {
+    EXPECT_FALSE(ReaderLayout::press(values, Control::Weight, -1, bitmaps));
+    EXPECT_FALSE(ReaderLayout::press(values, Control::Weight, +1, bitmaps));
+    EXPECT_EQ(values.fontWeight, CrossPointSettings::FONT_WEIGHT_ONE);
+  }
+}
+
+TEST(ReaderLayoutControls, EveryWeightHasItsLabel) {
+  EXPECT_EQ(fontWeightStepLabel(CrossPointSettings::FONT_WEIGHT_NORMAL), nullptr);
+  for (uint8_t i = 0; i < kHeavierFontWeights; ++i) EXPECT_NE(heavierFontWeightLabel(i), nullptr) << int{i};
+  EXPECT_EQ(heavierFontWeightLabel(kHeavierFontWeights), nullptr);
+}
+
+TEST(ReaderLayoutControls, TheSpacingsRunFromTheirClosestToTheirWidestStep) {
+  const struct {
+    Control control;
+    uint8_t ReaderLayoutValues::* value;
+    uint8_t steps;
+    const char* (*label)(uint8_t);
+  } spacings[] = {{Control::Word, &ReaderLayoutValues::wordSpacing, kWordSpacingSteps, wordSpacingLabel},
+                  {Control::Letter, &ReaderLayoutValues::letterSpacing, kLetterSpacingSteps, letterSpacingLabel}};
+  for (const auto& spacing : spacings) {
+    ReaderLayoutValues values = someValues();
+    values.*spacing.value = 0;
+    EXPECT_FALSE(ReaderLayout::press(values, spacing.control, -1, sizes()));
+    for (uint8_t step = 1; step < spacing.steps; ++step) {
+      EXPECT_TRUE(ReaderLayout::press(values, spacing.control, +1, sizes()));
+      EXPECT_EQ(values.*spacing.value, step);
+      EXPECT_NE(spacing.label(step), nullptr) << int{step};
+    }
+    EXPECT_FALSE(ReaderLayout::press(values, spacing.control, +1, sizes()));
+    EXPECT_TRUE(ReaderLayout::press(values, spacing.control, -1, sizes()));
+    EXPECT_EQ(values.*spacing.value, spacing.steps - 2);
+  }
+}
+
 TEST(ReaderLayoutControls, SwitchesFlipAndAlignmentGoesRound) {
   ReaderLayoutValues values = someValues();
   ReaderLayout::press(values, Control::Paragraph, 0, sizes());
@@ -91,6 +145,15 @@ TEST(ReaderLayoutControls, DarknessAloneLaysNothingOutAgain) {
   after.textDarkness = CrossPointSettings::DARKNESS_MAXIMUM;
   EXPECT_FALSE(ReaderLayout::laysOutDifferently(before, after));
   after.marginHorizontal = 20;
+  EXPECT_TRUE(ReaderLayout::laysOutDifferently(before, after));
+  after = before;
+  after.fontWeight = CrossPointSettings::FONT_WEIGHT_HALF;  // its letters are wider
+  EXPECT_TRUE(ReaderLayout::laysOutDifferently(before, after));
+  after = before;
+  after.wordSpacing = before.wordSpacing + 1;
+  EXPECT_TRUE(ReaderLayout::laysOutDifferently(before, after));
+  after = before;
+  after.letterSpacing = before.letterSpacing + 1;
   EXPECT_TRUE(ReaderLayout::laysOutDifferently(before, after));
 }
 

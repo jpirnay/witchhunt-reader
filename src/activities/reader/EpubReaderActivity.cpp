@@ -139,6 +139,11 @@ static void buildBookFontFamilies(BlockFontFamilies& families, const std::string
 using Field = BookReaderOverrides::Field;
 
 namespace {
+TextSpacing textSpacingOf(const BookReaderSettings& settings) {
+  return TextSpacing::ofSteps(static_cast<uint8_t>(settings.value(Field::WordSpacing)),
+                              static_cast<uint8_t>(settings.value(Field::CharacterSpacing)));
+}
+
 // pagesPerRefresh now comes from SETTINGS.getRefreshFrequency()
 
 // Whether the status bar shows the chapter page count, as text or as a chapter progress bar.
@@ -936,7 +941,10 @@ void EpubReaderActivity::onExit() {
   // (LgfxEpdDriver::epdModeFor). So a B/W page leaves the canvas holding the page just as a
   // grey one does, and the home screen's FAST diff runs against it. Reported from hardware
   // as the last reader page and the home screen superimposed, settling a refresh later.
-  if (getEffectiveTextAntiAliasing() || renderer.supportsGrayFrame()) {
+  //
+  // And in Dark Mode, which anti-aliases no text, when a picture's gray is on the glass.
+  if (PageGrayPass::exitOwesHalf(getEffectiveTextAntiAliasing(), renderer.supportsGrayFrame(),
+                                 renderer.graysPicturesWhileInverted(), pictureGrayOnGlass_)) {
     ReaderUtils::enforceExitFullRefresh(renderer);
   }
 
@@ -1731,7 +1739,7 @@ void EpubReaderActivity::runDeferredGrayscalePass() {
   const int fontId = pendingGrayscale_.fontId;
   const int marginLeft = pendingGrayscale_.marginLeft;
   const int contentTop = pendingGrayscale_.contentTop;
-  const bool imagesGray = pendingGrayscale_.imagesGray;
+  const PageGrayPass::Covers covers = pendingGrayscale_.covers;
   const bool picturesGray = pendingGrayscale_.picturesGray;
   const Page* pagePtr = pendingGrayscale_.page.get();
   // This pass runs ON the loop task, so while it is in flight no input is sampled or dispatched
@@ -1740,21 +1748,17 @@ void EpubReaderActivity::runDeferredGrayscalePass() {
   // aborts per element, and a bailed plane forces the pass to abort regardless of what the
   // predicate says — never let a partially drawn plane reach the panel.
   bool planeAborted = false;
-  const OverlayFullToneScope fullTone(imagesGray);
+  const OverlayFullToneScope fullTone(covers.pictures);
   const auto gt = renderer.renderGrayscalePlanesSequential(
       [&](GfxRenderer::RenderMode) {
-        if (!pagePtr->renderTextOnly(renderer, fontId, marginLeft, contentTop, /*abortable=*/true)) {
-          planeAborted = true;
-          return;
-        }
-        if (imagesGray) pagePtr->renderImagesFromGrayscaleCache(renderer, marginLeft, contentTop);
+        if (!PageGrayPass::drawPlane(*pagePtr, renderer, fontId, marginLeft, contentTop, covers)) planeAborted = true;
       },
       [&] { return planeAborted || aaPreemptedByNavigation(); });
   logReaderMemSnapshot("aa_after_planes");
   pendingGrayscale_.page.reset();
   logReaderMemSnapshot("aa_end");
-  LOG_DBG("ERS", "Deferred AA%s: planes=%lums gray=%lums restore=%lums", gt.aborted ? " ABORTED" : "", gt.planesMs,
-          gt.displayMs, gt.restoreMs);
+  LOG_DBG("ERS", "Deferred AA%s%s: planes=%lums gray=%lums restore=%lums", covers.text ? "" : " (pictures only)",
+          gt.aborted ? " ABORTED" : "", gt.planesMs, gt.displayMs, gt.restoreMs);
   if (!gt.aborted && picturesGray) pictureGrayOnGlass_ = true;
   // The page a build drew has its gray, asked for while the build goes on: the build's end leaves it as it is.
   if (!gt.aborted && buildPageOnScreen_.gray == BuildPageGray::Gray::Asked) {
@@ -1820,12 +1824,14 @@ Section::BuildParams EpubReaderActivity::makeSectionBuildParams() const {
   p.lineHeightEmPx = lineSpacing.emPx;
   p.extraParagraphSpacing = getEffectiveExtraParagraphSpacing();
   p.paragraphIndent = SETTINGS.paragraphIndent;
+  p.textSpacing = textSpacingOf(settings_);
   p.paragraphAlignment = getEffectiveParagraphAlignment();
   p.viewportWidth = layout.viewportWidth;
   p.viewportHeight = layout.viewportHeight;
   p.hyphenationEnabled = getEffectiveHyphenation();
   if (epub) p.hyphenationLayoutKey = Hyphenator::layoutKey(epub->getLanguage(), p.hyphenationEnabled);
   p.widowOrphanControl = SETTINGS.widowOrphanControl != 0;
+  p.pageFill = SETTINGS.pageFill != 0;
   p.fontSizeNormalization = getEffectiveFontSizeNormalization();
   p.embeddedStyle = lastRenderStats.embeddedStyle;
   if (p.fontSizeNormalization && p.embeddedStyle) {
@@ -2774,8 +2780,7 @@ bool EpubReaderActivity::imageLaneWarmsGrayscale() const {
   }
   // A borrow degrades the buffer only until it goes back: a page is looked at as it will be drawn then. Black & White
   // images never replay a gray cache.
-  return getEffectiveTextAntiAliasing() && ReaderImageMode::imagesInGray(getEffectiveImageRendering()) &&
-         (!secondaryBufferDegraded_ || secondaryBorrowed_);
+  return grayPassGiven(/*pageHasPictures=*/true).pictures && (!secondaryBufferDegraded_ || secondaryBorrowed_);
 }
 
 // Whether a page with pictures goes out on the panel's own gray canvas, its pictures' gray caches the variant to warm
@@ -3593,7 +3598,7 @@ void EpubReaderActivity::armBuildPageGray(const BuildPageOnScreen& shown, std::u
   sdFontSystem.releaseTtfMissMemory();
   pendingGrayscale_.active = true;
   pendingGrayscale_.page = std::move(page);
-  pendingGrayscale_.imagesGray = false;
+  pendingGrayscale_.covers = {/*text=*/true, /*pictures=*/false};
   pendingGrayscale_.picturesGray = false;
   pendingGrayscale_.fontId = getEffectiveReaderFontId();
   pendingGrayscale_.marginLeft = shown.marginLeft;
@@ -3604,7 +3609,7 @@ void EpubReaderActivity::armBuildPageGray(const BuildPageOnScreen& shown, std::u
 void EpubReaderActivity::noteBuildThroughPage(const Page& page, const int marginLeft, const int contentTop,
                                               const bool grayWentOut) {
   buildThroughGray_ = {};
-  if (!backgroundBuildThrough_ || grayWentOut || !section || !getEffectiveTextAntiAliasing() || uiOverPage()) return;
+  if (!backgroundBuildThrough_ || grayWentOut || !section || !grayPassFor(page).any() || uiOverPage()) return;
   buildThroughGray_.shown = {currentSpineIndex, section->currentPage, page.hasImages(), marginLeft, contentTop};
   buildThroughGray_.frame = renderer.framesShipped();
 }
@@ -3622,7 +3627,7 @@ bool EpubReaderActivity::serviceBuildThroughGray() {
   state.stillOnScreen = section && !section->hasActiveBuild() && owed.shown.spine == currentSpineIndex &&
                         owed.shown.page == section->currentPage && owed.frame == renderer.framesShipped() &&
                         !preRenderedPage.ready && !usePreRenderedBuffer;
-  state.antiAliasing = getEffectiveTextAntiAliasing();
+  state.antiAliasing = grayPassGiven(owed.shown.hasImages).any();
   state.overPage = uiOverPage() || liveOverlayOpen();
   state.bufferLent =
       backgroundBorrowActive_ || secondaryBorrowed_ || secondaryBufferDegraded_ || !renderer.hasSecondaryBuffer();
@@ -4565,18 +4570,36 @@ void EpubReaderActivity::takeOneBitRule() {
 }
 
 uint8_t EpubReaderActivity::getEffectiveImageRendering() const {
-  return ReaderImageMode::forOutput(imageRenderingSetting(), renderer.isOutputInverted());
+  return ReaderImageMode::forOutput(imageRenderingSetting(), renderer.isOutputInverted(), graysPicturesInverted());
 }
 
 bool EpubReaderActivity::imagesTakeGrayPass(const Page& page) const {
   return ReaderImageMode::imagesTakeGrayPass(page.hasImages(), getEffectiveImageRendering());
 }
 
-bool EpubReaderActivity::getEffectiveTextAntiAliasing() const {
+PageGrayPass::Covers EpubReaderActivity::grayPassFor(const Page& page) const {
+  // Beside text, a picture in a table's cell counts like any other, as in imagesTakeGrayPass(): the pass runs anyway.
+  // Without text the pass runs for the pictures it draws, and it draws none in a table.
+  return grayPassGiven(getEffectiveTextAntiAliasing() ? page.hasImages() : page.hasImagesOutsideTables());
+}
+
+PageGrayPass::Covers EpubReaderActivity::grayPassGiven(const bool pageHasPictures) const {
+  return PageGrayPass::covers(getEffectiveTextAntiAliasing(), graysPicturesInverted(), pageHasPictures,
+                              getEffectiveImageRendering());
+}
+
+bool EpubReaderActivity::graysPicturesInverted() const {
+  return PageGrayPass::graysInverted(grayIsWanted(), renderer.graysPicturesWhileInverted());
+}
+
+bool EpubReaderActivity::grayIsWanted() const {
   // cppcheck-suppress knownConditionTrueFalse ; a compile-time constant on Murphy, live on the other boards
   if (!HalCapabilities::panelShowsGray()) return false;  // a book's stored override included
-  const bool wanted = effectiveTextAntiAliasingMode() != CrossPointSettings::TEXT_AA_OFF;
-  return DarkMode::showsTextAntiAliasing(wanted, renderer.isOutputInverted(), renderer.invertsGrayFrame());
+  return effectiveTextAntiAliasingMode() != CrossPointSettings::TEXT_AA_OFF;
+}
+
+bool EpubReaderActivity::getEffectiveTextAntiAliasing() const {
+  return DarkMode::showsTextAntiAliasing(grayIsWanted(), renderer.isOutputInverted(), renderer.invertsGrayFrame());
 }
 
 uint8_t EpubReaderActivity::effectiveTextAntiAliasingMode() const {
@@ -5763,11 +5786,11 @@ void EpubReaderActivity::renderPreRenderPass(const RenderLayout& layout) {
   // from the same page rendered fresh. Black & White images have no greys to record or replay, so
   // there only their 1-bit caches count, on every panel.
   const bool imagesGray = p && imagesTakeGrayPass(*p);
-  const bool drawn = p && (!p->hasImages() ||
-                           ((!imagesGray || !renderer.supportsGrayFrame()) &&
-                            !p->hasUncachedImages(/*forceLoadLargeImages=*/true, /*monochromeOutput=*/true,
-                                                  /*alsoWarmGrayscale=*/imagesGray && getEffectiveTextAntiAliasing() &&
-                                                      !secondaryBufferDegraded_)));
+  const bool drawn =
+      p && (!p->hasImages() ||
+            ((!imagesGray || !renderer.supportsGrayFrame()) &&
+             !p->hasUncachedImages(/*forceLoadLargeImages=*/true, /*monochromeOutput=*/true,
+                                   /*alsoWarmGrayscale=*/grayPassFor(*p).pictures && !secondaryBufferDegraded_)));
   const bool skippedForImages = p && !drawn;
   const bool inkOnly = drawn && inkOnlyPrerenderAvailable() && pageDrawsUnscaled(*p);
   // The floor above assumed ink masks where they were possible; a page that needs its 2-bit glyphs
@@ -6922,9 +6945,10 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
 
   if (section->pageCount == 0) {
     LOG_DBG("ERS", "No pages to render");
-    drawChapterMessage(section->cardRefused() ? tr(STR_SD_CARD_ERROR)
-                       : chapterNotBuilt_     ? tr(STR_DICT_LOW_MEMORY)
-                                              : tr(STR_EMPTY_CHAPTER));
+    drawChapterMessage(section->cardRefused()           ? tr(STR_SD_CARD_ERROR)
+                       : chapterNotBuilt_               ? tr(STR_DICT_LOW_MEMORY)
+                       : section->breaksBeforeItsText() ? tr(STR_CHAPTER_UNREADABLE)
+                                                        : tr(STR_EMPTY_CHAPTER));
     renderStatusBar();
     renderer.displayBuffer();
     automaticPageTurnActive = false;
@@ -7158,7 +7182,7 @@ void EpubReaderActivity::renderSectionBuildingPass(RenderLock& lock, const Rende
   }
 
   // Under the live bars the page they cover stays until the build reaches the text: the popup would land on them, and
-  // the Layout tab already shows the change.
+  // the Layout sheet already shows the change.
   if (liveOverlayOpen()) {
     paintLiveOverlay(lock);
     return;
@@ -7707,12 +7731,13 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
 
   // Not under the live bars or a search's strip: the page goes out in black and white with them in the same frame, and
   // gets its gray once they close. The gray planes hold the page's text, under them too.
+  const PageGrayPass::Covers grayPass = grayPassFor(*page);
   const bool aaEnabledForThisRender =
-      getEffectiveTextAntiAliasing() && renderer.hasSecondaryBuffer() && !secondaryBufferDegraded_ && !uiOverPage();
-  if (getEffectiveTextAntiAliasing() && !aaEnabledForThisRender && !uiOverPage()) {
+      grayPass.any() && renderer.hasSecondaryBuffer() && !secondaryBufferDegraded_ && !uiOverPage();
+  if (grayPass.any() && !aaEnabledForThisRender && !uiOverPage()) {
     LOG_DBG("ERS", "AA skipped: secondary display buffer unavailable/degraded");
   }
-  lastRenderStats.textAntiAliasing = aaEnabledForThisRender;
+  lastRenderStats.textAntiAliasing = aaEnabledForThisRender && grayPass.text;
 
   // The BW plane always uses 1-bit Atkinson dither. 4-level Bayer values would collapse
   // to black here (DirectPixelWriter draws BW for any value < 3), which is what made the
@@ -7725,8 +7750,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // as with AA off, never a crushed-to-black image. Black & White stops there on purpose:
   // no replay, so no .bayer.pxc either.
   // On a panel with its own gray canvas the gray variant is the pictures' 8-bit cache, which the page composes from.
-  const bool imagesGray = imagesTakeGrayPass(*page);
-  bool warmGrayscaleImageCache = aaEnabledForThisRender && imagesGray;
+  bool warmGrayscaleImageCache = aaEnabledForThisRender && grayPass.pictures;
   if constexpr (HalDisplay::kMayLendGray8Canvas) {
     if (ImageBlock::grayVariant() == ImageBlock::GrayVariant::Gray8) warmGrayscaleImageCache = picturesGoOutInGray();
   }
@@ -7835,8 +7859,9 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   //
   // Nothing here is preemptible any more, and nothing needs to be: the planes
   // are a by-product of the page render rather than ~1 s of extra work, so
-  // there is no pass for a page turn to abort.
-  const bool singlePushAaThisRender = aaEnabledForThisRender && renderer.supportsGrayFrame();
+  // there is no pass for a page turn to abort. The capture rides the glyph blit: without text there is nothing to
+  // capture.
+  const bool singlePushAaThisRender = aaEnabledForThisRender && grayPass.text && renderer.supportsGrayFrame();
 
   // The image-page half refresh is owed to the page AFTER an image page. A redraw of the image page
   // itself must leave it pending: consuming it here flashed a HALF on every clock minute while an
@@ -7937,7 +7962,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   const uint32_t missesBefore = glyph_miss::drawnCount();
   {
     // The prewarm puts the page's TrueType glyphs into the glyph store, and each one the store does not hold yet (the
-    // store installed again, a new size or style) is a miss: a 10.5-14.5 KB scratch block, in SD mode a 4.2 KB page
+    // store installed again, a new size or style) is a miss: a 10 KB scratch block, in SD mode a 4.2 KB page
     // cache too. Made on the heap, that stayed until the pass gave RenderLock back (X3, the first page after the store
     // was installed again: free fell from 50.3 to 38.7 KB in the prewarm and was still 39.9 KB at the BW render). The
     // built-in fonts' prewarm streams each glyph group through a ring of up to 4 KB on the heap beside the page slots
@@ -8087,9 +8112,9 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   const auto tBwRender = millis();
   // A page with pictures on a panel that keeps a deeper gray buffer of its own goes out there, now, its pictures in
   // their own grays (the T5S3). Every other page, and this one when it cannot, goes out below.
-  const bool pageOnGrayCanvas = displayPageOnGrayCanvas(
-      *page, orientedMarginLeft, contentTop, capLsb.get(), capMsb.get(),
-      ladderGaveUp || ladder == ImageMemoryLadder::Action::Emergency || imagesWaitForBuild, effectiveForceLoad);
+  const bool picturesAreBoxes = ladderGaveUp || ladder == ImageMemoryLadder::Action::Emergency || imagesWaitForBuild;
+  const bool pageOnGrayCanvas = displayPageOnGrayCanvas(*page, orientedMarginLeft, contentTop, capLsb.get(),
+                                                        capMsb.get(), picturesAreBoxes, effectiveForceLoad);
   logReaderMemSnapshot("after_bw_render");
   // Fire the refresh resolved above. With inline AA, triggerDisplayAsync() starts the waveform and returns, and the
   // grayscale planes render while it runs. Otherwise triggerDisplay(): on a panel with an async display (such as the
@@ -8138,7 +8163,8 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // Anything that cannot run AA inline defers it, rather than only the X3 doing so.
   const bool deferredAaThisRender =
       aaEnabledForThisRender && !singlePushAaThisRender && !inlineAaAvailable && !composedOnePassThisRender;
-  lastRenderStats.textAntiAliasing = inlineAaThisRender || deferredAaThisRender || composedOnePassThisRender;
+  lastRenderStats.textAntiAliasing =
+      grayPass.text && (inlineAaThisRender || deferredAaThisRender || composedOnePassThisRender);
   grayCanvasOnScreen_ = pageOnGrayCanvas;
   if (pageOnGrayCanvas) {
     // On the panel already: displayGray8Canvas() blocked through its refresh.
@@ -8173,7 +8199,8 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // abandon-to-adjacent-section path, which reaches this Normal pass without going through
   // renderSectionBuildingPass()/displayBuildPage() where buildingPopupShown_ is otherwise reset.
   buildingPopupShown_ = false;
-  noteBuildThroughPage(*page, orientedMarginLeft, contentTop, lastRenderStats.textAntiAliasing);
+  noteBuildThroughPage(*page, orientedMarginLeft, contentTop,
+                       lastRenderStats.textAntiAliasing || inlineAaThisRender || deferredAaThisRender);
   // Capture this page's refresh mode/byte NOW, before the lock is released and the deferred-AA
   // grayscale display overwrites the renderer's last-mode (which would otherwise mislabel the
   // page summary logged afterwards).
@@ -8186,15 +8213,15 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // screen kept the debt its earlier draw left (above); a redraw in Black & White replaces that draw's gray and drops
   // it. The placeholder test stats each image's cache, so only where the mode owes the refresh at all.
   // Must be checked BEFORE page is moved into pendingGrayscale_ below.
-  // The setting, not the mode drawn: in Dark Mode a Display picture is drawn B/W, and its light areas on the black
-  // page leave more behind than the gray it would have had.
+  // The setting, not the mode drawn: where Dark Mode draws a Display picture B/W, its light areas on the black page
+  // leave more behind than the gray it would have had.
   const uint8_t imageMode = imageRenderingSetting();
   const bool drewImages = ReaderImageMode::imagePageOwesRefresh(imageMode) && page->hasImages() &&
                           !page->allImagesArePlaceholders(effectiveForceLoad, imageMonochrome);
   pendingHalfRefreshAfterImagePage =
       ReaderImageMode::refreshOwedAfterDraw(pendingHalfRefreshAfterImagePage, drewImages, imageMode);
-  // A picture drawn, in a mode whose gray pass replays it (imagesGray implies the setting owes the refresh above).
-  const bool picturesTakeGray = imagesGray && drewImages;
+  // A picture drawn, in a mode whose gray pass replays it (that mode implies the setting owes the refresh above).
+  const bool picturesTakeGray = grayPass.pictures && drewImages;
 
   if (pageOnGrayCanvas) {
     pictureGrayOnGlass_ = true;  // the pictures went out in their own grays
@@ -8224,14 +8251,12 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     bool planeAborted = false;
     // Only a reader who is flipping is waited for, and no longer than the pass can still be stopped (AaSettle).
     const uint32_t settleMs = AaSettle::waitMs(passTurnGapMs_, BG_BUILD_BORROW_QUIET_MS, inlineGrayTailMs_);
-    const OverlayFullToneScope fullTone(imagesGray);
+    const OverlayFullToneScope fullTone(grayPass.pictures);
     const auto gt = renderer.renderGrayscalePlanesInterleaved(
         [&](GfxRenderer::RenderMode) {
-          if (!pagePtr->renderTextOnly(renderer, aaFontId, orientedMarginLeft, contentTop, /*abortable=*/true)) {
+          if (!PageGrayPass::drawPlane(*pagePtr, renderer, aaFontId, orientedMarginLeft, contentTop, grayPass)) {
             planeAborted = true;
-            return;
           }
-          if (imagesGray) pagePtr->renderImagesFromGrayscaleCache(renderer, orientedMarginLeft, contentTop);
         },
         // Re-checked here because the up-front gate can only see the gesture as it stands when
         // the render begins; the pass itself is ~1 s long, so most presses during a burst land
@@ -8249,10 +8274,10 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
             gt.planesMs, gt.displayMs, gt.restoreMs, static_cast<unsigned long>(settleMs));
     checkHeapIntegrity("after_inline_aa");
     lastRenderStats.usedGrayscale = !gt.aborted;
-    lastRenderStats.textAntiAliasing = !gt.aborted;
+    lastRenderStats.textAntiAliasing = !gt.aborted && grayPass.text;
     lastRenderStats.phases = {tPrewarm - t0, tBwRender - tPrewarm, tDisplay - tBwRender, 0, gt.planesMs, 0,
                               gt.displayMs,  gt.restoreMs,         millis() - t0};
-  } else if (deferredAaThisRender) {
+  } else if (deferredAaThisRender && PageGrayPass::worthRunning(grayPass, picturesTakeGray && !picturesAreBoxes)) {
     // Deferred grayscale: store context before releasing the lock, so loop() can
     // run the AA pass once the waveform ends. The page is kept alive via
     // shared_ptr. Used by the X3 and by any panel that cannot overlap the plane
@@ -8260,7 +8285,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     // is board-agnostic; only the choice to use it was ever board-specific.
     pendingGrayscale_.active = true;
     pendingGrayscale_.page = std::move(page);
-    pendingGrayscale_.imagesGray = imagesGray;
+    pendingGrayscale_.covers = grayPass;
     pendingGrayscale_.picturesGray = picturesTakeGray;
     markStagedForCurrentPage();
     pendingGrayscale_.fontId = getEffectiveReaderFontId();
@@ -8302,6 +8327,8 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   if (glyphStarvedRedraw_) {
     // The page drew with gaps (above): the next pass draws it again, once this one has given its memory back, and not
     // as a pre-render, which would find no more memory than this pass did. Its AA is not worth waiting for.
+    // If a standing lend (C3 BLE remote) still holds the secondary framebuffer, reclaim it before retrying.
+    if (!renderer.hasSecondaryBuffer()) renderer.reclaimSecondaryBuffer();
     glyphStarvedRedraw_ = false;
     requestUpdate();
   } else if (!preRenderedPage.ready && !backgroundBuildThrough_ && !uiOverPage() && section && !sectionStale() &&
@@ -8735,8 +8762,9 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
   if (aaPreempted) {
     LOG_DBG("ERS", "AA replay skipped: page preempted by navigation");
   }
-  const bool replayGray = !singlePushThisPage && !composedOnePassThisPage && !aaPreempted &&
-                          getEffectiveTextAntiAliasing() && renderer.hasSecondaryBuffer() && !secondaryBufferDegraded_;
+  const PageGrayPass::Covers grayPass = grayPassFor(page);
+  const bool replayGray = !singlePushThisPage && !composedOnePassThisPage && !aaPreempted && grayPass.any() &&
+                          renderer.hasSecondaryBuffer() && !secondaryBufferDegraded_;
   noteBuildThroughPage(page, orientedMarginLeft, contentTop,
                        singlePushThisPage || composedOnePassThisPage || replayGray);
   if (replayGray) {
@@ -8746,20 +8774,18 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
     // build slices reset the font accumulation to the metadata-only flash tables) —
     // and replaying against a metadata-only table dereferences a null bitmap base
     // (observed: Load access fault at glyph->dataOffset + heap corruption). When the
-    // cache is still warm this is nearly free via the prewarm coverage fast-path.
-    prewarmPageFonts(page, orientedMarginLeft, contentTop);
+    // cache is still warm this is nearly free via the prewarm coverage fast-path. A pass of
+    // the pictures alone draws no glyph.
+    if (grayPass.text) prewarmPageFonts(page, orientedMarginLeft, contentTop);
     // No waveform to hide behind on this path (displayBuffer() above already returned), so the
     // per-element abort translates directly into saved wall-clock on both devices.
     bool planeAborted = false;
-    const bool imagesGray = imagesTakeGrayPass(page);
-    const OverlayFullToneScope fullTone(imagesGray);
+    const OverlayFullToneScope fullTone(grayPass.pictures);
     const auto gt = renderer.renderGrayscalePlanesSequential(
         [&](GfxRenderer::RenderMode) {
-          if (!page.renderTextOnly(renderer, fontId, orientedMarginLeft, contentTop, /*abortable=*/true)) {
+          if (!PageGrayPass::drawPlane(page, renderer, fontId, orientedMarginLeft, contentTop, grayPass)) {
             planeAborted = true;
-            return;
           }
-          if (imagesGray) page.renderImagesFromGrayscaleCache(renderer, orientedMarginLeft, contentTop);
         },
         [&] { return planeAborted || aaPreemptedByNavigation(); });
     // A finished replay logs its timings too, as the inline pass does: without a line, a pre-rendered
@@ -8767,15 +8793,16 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
     if (gt.aborted) {
       LOG_DBG("ERS", "AA replay aborted mid-pass: page preempted by navigation");
     } else {
-      LOG_DBG("ERS", "AA replay: planes=%lums gray=%lums restore=%lums", gt.planesMs, gt.displayMs, gt.restoreMs);
+      LOG_DBG("ERS", "AA replay%s: planes=%lums gray=%lums restore=%lums", grayPass.text ? "" : " (pictures only)",
+              gt.planesMs, gt.displayMs, gt.restoreMs);
       // A pre-rendered page shows only once every picture on it replayed from its cache (above): none is a placeholder.
-      if (imagesGray) pictureGrayOnGlass_ = true;
+      if (grayPass.pictures) pictureGrayOnGlass_ = true;
     }
     // The replay re-warmed the page's glyphs; the page is complete now, and the next pre-render
     // scheduled after this call rebuilds its own. Only here: a skipped replay warmed nothing, and a
     // release that frees nothing would reset the pre-render floor (preRenderMinFreeHeap) to its
     // base although the pre-render's own arena was freed and the next one allocates a whole arena.
-    releasePageGlyphArena("the AA replay");
+    if (grayPass.text) releasePageGlyphArena("the AA replay");
   }
   checkHeapIntegrity("after_bufferdisplay_aa");
 }
@@ -9936,12 +9963,14 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   p.lineHeightEmPx = lineSpacing.emPx;
   p.extraParagraphSpacing = settings.value(Field::ExtraParagraphSpacing) != 0;
   p.paragraphIndent = SETTINGS.paragraphIndent;
+  p.textSpacing = textSpacingOf(settings);
   p.paragraphAlignment = effectiveParagraphAlignment;
   p.viewportWidth = viewportWidth;
   p.viewportHeight = viewportHeight;
   p.hyphenationEnabled = effectiveHyphenation;
   p.hyphenationLayoutKey = Hyphenator::layoutKey(epub->getLanguage(), p.hyphenationEnabled);
   p.widowOrphanControl = SETTINGS.widowOrphanControl != 0;
+  p.pageFill = SETTINGS.pageFill != 0;
   p.fontSizeNormalization = effectiveFontSizeNormalization;
   p.embeddedStyle = effectiveEmbeddedStyle;
   // As makeSectionBuildParams() takes it: without it the chapter was laid out again on the way to sleep, in other sizes
@@ -10339,7 +10368,7 @@ void EpubReaderActivity::dismissLiveBars() {
   if (!liveBarsOpen()) return;
   liveBars_->end();
   liveBars_.reset();
-  // Each change on the Layout tab drew a whole page FAST, over the bars' black tab and button, and the page stays up
+  // Each change on the Layout sheet drew a whole page FAST, over the bars' black tab and button, and the page stays up
   // now for as long as it is read (X3, 2026-12-16: the sizes tried before showed through).
   if (std::exchange(liveLayoutChanged_, false) && HalCapabilities::halfRefreshIsGentle()) {
     forceHalfRefreshAfterPopup_ = true;
@@ -10487,8 +10516,8 @@ void EpubReaderActivity::onReaderBarsClosed(const ActivityResult& result) {
     SETTINGS.autoRotate = SETTINGS.autoRotate ? 0 : 1;
     SETTINGS.saveToFile();
   }
-  // The Layout tab's values before anything else: the book may be laid out again with them, or opened again. They come
-  // only with a font that waited, and that one is stored once: there is no font of the entry to go back to.
+  // The Layout sheet's values before anything else: the book may be laid out again with them, or opened again. They
+  // come only with a font that waited, and that one is stored once: there is no font of the entry to go back to.
   if (bars && bars->layoutChanged && applyReaderLayout(bars->layout, nullptr) == LayoutApplied::BookReopens) {
     using Action = ReaderBarsResult::Action;
     if (bars->action == Action::Exit) {
@@ -10771,6 +10800,9 @@ ReaderLayoutValues EpubReaderActivity::layoutValuesOf(const BookReaderSettings& 
   values.paragraphAlignment = static_cast<uint8_t>(settings.value(Field::ParagraphAlignment));
   values.hyphenation = settings.value(Field::Hyphenation) != 0;
   values.textDarkness = static_cast<uint8_t>(settings.value(Field::TextDarkness));
+  values.fontWeight = static_cast<uint8_t>(settings.value(Field::FontWeight));
+  values.wordSpacing = static_cast<uint8_t>(settings.value(Field::WordSpacing));
+  values.letterSpacing = static_cast<uint8_t>(settings.value(Field::CharacterSpacing));
   values.embeddedStyle = settings.value(Field::EmbeddedStyle) != 0;
   return values;
 }

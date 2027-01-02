@@ -18,20 +18,22 @@
 
 namespace {
 
-// Each language's rules: how its letters are told and lowered, its minima, and whether its breaks show a hyphen.
+// Each language's rules: how its letters are told and lowered, its minima, whether its breaks show a hyphen, and how it
+// breaks at an apostrophe where that is not ApostropheBreak::Plain.
 #define LATIN isLatinLetter, toLowerLatin
+#define CATALAN isCatalanLetter, toLowerLatin
 #define CYRILLIC isCyrillicLetter, toLowerCyrillic
 #define GREEK isGreekLetter, toLowerGreek
 #define INDIC isIndicLetter, toLowerIndic
 
 #ifdef HYPHENATION_ALL_BUILTIN
-LanguageHyphenator frenchHyphenator(fr_patterns, LATIN);
+LanguageHyphenator frenchHyphenator(fr_patterns, LATIN, 2, 2, true, ApostropheBreak::None);
 LanguageHyphenator germanHyphenator(de_patterns, LATIN);
 LanguageHyphenator russianHyphenator(ru_patterns, CYRILLIC);
 LanguageHyphenator spanishHyphenator(es_patterns, LATIN);
 LanguageHyphenator italianHyphenator(it_patterns, LATIN);
 LanguageHyphenator swedishHyphenator(sv_patterns, LATIN);
-LanguageHyphenator ukrainianHyphenator(uk_patterns, CYRILLIC);
+LanguageHyphenator ukrainianHyphenator(uk_patterns, CYRILLIC, 2, 2, true, ApostropheBreak::Hyphen);
 LanguageHyphenator polishHyphenator(pl_patterns, LATIN);
 LanguageHyphenator portugueseHyphenator(pt_patterns, LATIN);
 #define BUILT_IN_OR_PACK(hyphenator) &hyphenator
@@ -48,22 +50,23 @@ LanguageHyphenator englishHyphenator(en_patterns, LATIN, 3, 3);
 // has 1/1, so that no vowel stands alone at a line's end or start.
 const LanguageEntry kEntries[] = {
     {"english", "en", LATIN, 3, 3, true, &englishHyphenator, 0},
-    {"french", "fr", LATIN, 2, 2, true, BUILT_IN_OR_PACK(frenchHyphenator), 0x00caa580u},
+    {"french", "fr", LATIN, 2, 2, true, BUILT_IN_OR_PACK(frenchHyphenator), 0x00caa580u, ApostropheBreak::None},
     {"german", "de", LATIN, 2, 2, true, BUILT_IN_OR_PACK(germanHyphenator), 0x095df494u},
     {"russian", "ru", CYRILLIC, 2, 2, true, BUILT_IN_OR_PACK(russianHyphenator), 0x28d49bcau},
     {"spanish", "es", LATIN, 2, 2, true, BUILT_IN_OR_PACK(spanishHyphenator), 0x615551eeu},
     {"italian", "it", LATIN, 2, 2, true, BUILT_IN_OR_PACK(italianHyphenator), 0xb9b3a903u},
     {"swedish", "sv", LATIN, 2, 2, true, BUILT_IN_OR_PACK(swedishHyphenator), 0xe62a5c73u},
     {"polish", "pl", LATIN, 2, 2, true, BUILT_IN_OR_PACK(polishHyphenator), 0x294a1f9du},
-    {"ukrainian", "uk", CYRILLIC, 2, 2, true, BUILT_IN_OR_PACK(ukrainianHyphenator), 0x314316eau},
+    {"ukrainian", "uk", CYRILLIC, 2, 2, true, BUILT_IN_OR_PACK(ukrainianHyphenator), 0x314316eau,
+     ApostropheBreak::Hyphen},
     {"portuguese", "pt", LATIN, 2, 2, true, BUILT_IN_OR_PACK(portugueseHyphenator), 0x544b09ffu},
     {"dutch", "nl", LATIN, 2, 2, true, nullptr, 0},
     {"czech", "cs", LATIN, 2, 2, true, nullptr, 0},
     {"danish", "da", LATIN, 2, 2, true, nullptr, 0},
     {"slovenian", "sl", LATIN, 2, 2, true, nullptr, 0},
     {"lithuanian", "lt", LATIN, 2, 2, true, nullptr, 0},
-    {"catalan", "ca", LATIN, 2, 2, true, nullptr, 0},
-    {"belarusian", "be", CYRILLIC, 2, 2, true, nullptr, 0},
+    {"catalan", "ca", CATALAN, 2, 2, true, nullptr, 0},
+    {"belarusian", "be", CYRILLIC, 2, 2, true, nullptr, 0, ApostropheBreak::Hyphen},
     {"finnish", "fi", LATIN, 2, 2, true, nullptr, 0},
     {"turkish", "tr", LATIN, 2, 2, true, nullptr, 0},
     {"hungarian", "hu", LATIN, 2, 2, true, nullptr, 0},
@@ -84,6 +87,7 @@ const LanguageEntry kEntries[] = {
 constexpr size_t kEntryCount = sizeof(kEntries) / sizeof(kEntries[0]);
 
 #undef LATIN
+#undef CATALAN
 #undef CYRILLIC
 #undef GREEK
 #undef INDIC
@@ -149,7 +153,7 @@ const LanguageHyphenator* getLanguageHyphenatorForPrimaryTag(const std::string& 
   uint32_t crc = 0;
   if (!askProvider(*entry, found, crc)) return nullptr;
   packSlots[free] = LanguageHyphenator(found, entry->isLetter, entry->toLower, entry->minPrefix, entry->minSuffix,
-                                       entry->insertsHyphen);
+                                       entry->insertsHyphen, entry->apostropheBreak);
   slotOwner[free] = entry;
   return &packSlots[free];
 }

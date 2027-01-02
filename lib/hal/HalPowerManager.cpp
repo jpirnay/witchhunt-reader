@@ -36,23 +36,27 @@ static constexpr gpio_num_t GPIO_BATTERY_LATCH = GPIO_NUM_13;
 // ended in a TG1WDT_SYS_RST right after "Going to low-power mode", on four boots in a row and then now and then
 // (0a0851eb).
 #if defined(BOARD_HAS_PSRAM) && BOARD_HAS_PSRAM
-static constexpr int LOW_POWER_FREQ = IdleClock::lowMhz(/*hasPsram=*/true);
+static constexpr bool HAS_PSRAM = true;
 #else
-static constexpr int LOW_POWER_FREQ = IdleClock::lowMhz(/*hasPsram=*/false);
+static constexpr bool HAS_PSRAM = false;
 #endif
+static constexpr int LOW_POWER_FREQ = IdleClock::lowMhz(HAS_PSRAM);
 
-// Whether a wait may lower the clock now. Read without a lock, as the Wi-Fi mode always was here.
-static bool mayLowerClock() {
+// The clock a wait may drop to now, or 0 when the CPU must stay at full speed. Read without a lock, as the Wi-Fi mode
+// always was here.
+static int waitTargetMhz() {
   const auto ctrl = BoardConfig::ACTIVE.displayController;
   const bool hostRunsWaveform = ctrl == BoardConfig::DisplayController::LgfxEpd ||
                                 ctrl == BoardConfig::DisplayController::Squid ||
                                 ctrl == BoardConfig::DisplayController::Epdiy;
-  return IdleClock::mayLower(
-      LOW_POWER_FREQ, hostRunsWaveform,
+  return IdleClock::waitMhz(
+      HAS_PSRAM, hostRunsWaveform,
       {WiFi.getMode() != WIFI_MODE_NULL, powerManager.radioActive(), hostRunsWaveform && display.isRefreshPending()});
 }
 
-bool HalPowerManager::waitsOnBusClock() { return IdleClock::keepsBusClock(LOW_POWER_FREQ); }
+bool HalPowerManager::waitsOnBusClock() const {
+  return IdleClock::keepsBusClock(radioActive() ? IdleClock::BUS_CLOCK_FLOOR_MHZ : LOW_POWER_FREQ);
+}
 
 #if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
 namespace {
@@ -120,7 +124,7 @@ void HalPowerManager::begin() {
 
 bool HalPowerManager::changeClock(const int mhz) {
   if (!setCpuFrequencyMhz(mhz)) return false;
-  const bool low = mhz == LOW_POWER_FREQ;
+  const bool low = mhz < normalFreq;
   if (low && !clockIsLow_) {
     lowSinceMs_ = millis();
     ++clockStats_.drops;
@@ -134,7 +138,7 @@ bool HalPowerManager::changeClock(const int mhz) {
 HalPowerManager::ClockStats HalPowerManager::clockStats() const {
   ClockStats stats = clockStats_;
   stats.normalMhz = normalFreq;
-  stats.lowMhz = LOW_POWER_FREQ;
+  stats.lowMhz = currentLowFreq_ > 0 ? currentLowFreq_ : LOW_POWER_FREQ;
   if (clockIsLow_) stats.lowMs += millis() - lowSinceMs_;
   return stats;
 }
@@ -144,7 +148,7 @@ void HalPowerManager::setPowerSaving(bool enabled) {
     return;  // invalid state
   }
   // A radio that needs the full clock, or a refresh the CPU is running: force disabling power saving.
-  if (enabled && !mayLowerClock()) enabled = false;
+  const int target = enabled ? waitTargetMhz() : 0;
 
   // Under modeMutex, as Lock acquisition is. This used to read the lock state relaxed and change the
   // clock after it, on the theory that a Lock which won the race would call setPowerSaving() again.
@@ -157,17 +161,21 @@ void HalPowerManager::setPowerSaving(bool enabled) {
   xSemaphoreTake(modeMutex, portMAX_DELAY);
   const LockMode mode = currentLockMode.load(std::memory_order_relaxed);
 
-  if (mode == None && enabled && !isLowPower) {
-    LOG_DBG("PWR", "Going to low-power mode");
-    if (changeClock(LOW_POWER_FREQ)) {
-      isLowPower = true;
-    } else {
-      LOG_DBG("PWR", "Failed to set CPU frequency = %d MHz", LOW_POWER_FREQ);
+  if (mode == None && target > 0) {
+    if (!isLowPower || currentLowFreq_ != target) {
+      LOG_DBG("PWR", "Going to low-power mode (%d MHz)", target);
+      if (changeClock(target)) {
+        isLowPower = true;
+        currentLowFreq_ = target;
+      } else {
+        LOG_DBG("PWR", "Failed to set CPU frequency = %d MHz", target);
+      }
     }
-  } else if ((!enabled || mode != None) && isLowPower) {
+  } else if ((target == 0 || mode != None) && isLowPower) {
     LOG_DBG("PWR", "Restoring normal CPU frequency");
     if (changeClock(normalFreq)) {
       isLowPower = false;
+      currentLowFreq_ = 0;
     } else {
       LOG_DBG("PWR", "Failed to set CPU frequency = %d MHz", normalFreq);
     }
@@ -187,6 +195,7 @@ void HalPowerManager::ensureFullSpeed() {
   const bool wasIdleLow = isLowPower;
   const bool wasWaveformLow = waveformLowPower_;
   isLowPower = false;
+  currentLowFreq_ = 0;
   waveformLowPower_ = false;
   // The change is made under the mutex too: the render task may be lowering the clock right now.
   const int current = getCpuFrequencyMhz();
@@ -210,7 +219,8 @@ void HalPowerManager::enterWaveformWait() {
   if (normalFreq <= 0) {
     return;  // begin() not called yet — nothing to restore to
   }
-  if (!mayLowerClock()) {
+  const int target = waitTargetMhz();
+  if (target == 0) {
     return;
   }
   xSemaphoreTake(modeMutex, portMAX_DELAY);
@@ -227,9 +237,9 @@ void HalPowerManager::enterWaveformWait() {
                            (lockCount_ > 1 || lockOwnerTask_ != xTaskGetCurrentTaskHandle());
   // Already at the low clock from idle power saving — leave ownership of the
   // restore with setPowerSaving(); don't double-track it here.
-  if (!foreignLock && !isLowPower && changeClock(LOW_POWER_FREQ)) {
+  if (!foreignLock && !isLowPower && changeClock(target)) {
     waveformLowPower_ = true;
-    LOG_TRC("PWR", "Waveform wait: CPU down to %d MHz", LOW_POWER_FREQ);
+    LOG_TRC("PWR", "Waveform wait: CPU down to %d MHz", target);
   }
   xSemaphoreGive(modeMutex);
 }

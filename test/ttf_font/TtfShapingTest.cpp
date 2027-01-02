@@ -918,7 +918,7 @@ class TtfShapingFace : public ::testing::Test {
 
   // The Source Serif 4 Caption body on 20 pages, whole it does not fit: every family's tables go to the card, the
   // subset's with them (AnSdModeBlocksCpacIsATableOfItsDirectory).
-  std::unique_ptr<TtfFontSet> loadSdMode(SimNorFlash& chip) {
+  std::unique_ptr<TtfFontSet> loadSdMode(NorFlash& chip) {
     serif[0].bytes = readFont("SourceSerif4Caption/SourceSerif4Caption-Regular.ttf");
     serif[1].bytes = readFont("SourceSerif4Caption/SourceSerif4Caption-Bold.ttf");
     serif[2].bytes = readFont("SourceSerif4Caption/SourceSerif4Caption-It.ttf");
@@ -1039,6 +1039,30 @@ TEST_F(TtfShapingFace, AFaceRepointedAfterAnotherStyleMappedShapesAlike) {
   EXPECT_EQ(before, after);
   expectPlansShape(*regular, runs, plans);
   EXPECT_EQ(before, regular->current());
+}
+
+TEST_F(TtfShapingFace, AFaceOnTheCardRepointedAfterAnotherStyleMappedShapesAlike) {
+  SimNorFlash chip{20 * kPage};
+  MovingNorFlash moving(chip);  // a style's tables from the card map one at a time as a whole file does
+  const auto set = loadSdMode(moving);
+  ASSERT_NE(nullptr, set);
+  ASSERT_TRUE(set->font(1)->readsCard());
+  TtfFont& font = *set->font(1);
+  const RunSet& runs = runSetOf(kSubsetFiles[kRegular], 1867);
+  ShapingFace* regular = font.shapingFace(kRegular);
+  ASSERT_NE(nullptr, regular);
+  const ot::Face* before = regular->current();
+  ASSERT_NE(nullptr, before);
+  const std::vector<std::unique_ptr<ot::Plan>> plans = plansOf(*regular, runs);
+  expectPlansShape(*regular, runs, plans);
+
+  const uint32_t mapsBefore = moving.maps();
+  ASSERT_NE(nullptr, set->font(0)->glyph(kRegular, 'A'));  // the body's tables: the subset's are unmapped
+  EXPECT_GT(moving.maps(), mapsBefore);
+
+  EXPECT_EQ(before, regular->current());
+  EXPECT_TRUE(regular->repointed());
+  expectPlansShape(*regular, runs, plans);
 }
 
 TEST_F(TtfShapingFace, AFontWhoseStyleMappingWasGivenBackShapesAndDrawsAlike) {

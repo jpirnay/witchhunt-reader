@@ -313,6 +313,9 @@ class CrossPointSettings {
     PARAGRAPH_INDENT_FROM_BOOK = 5,
     PARAGRAPH_INDENT_COUNT
   };
+  // Stored by number, a step of Epub/TextSpacing.h each: the font's own word space, and nothing between letters.
+  static constexpr uint8_t WORD_SPACING_DEFAULT = 4;
+  static constexpr uint8_t CHARACTER_SPACING_DEFAULT = 5;
   // Stored by number, in VerticalText's order (Epub/FlowContext.h).
   enum VERTICAL_TEXT { VERTICAL_TEXT_AUTOMATIC = 0, VERTICAL_TEXT_ON = 1, VERTICAL_TEXT_OFF = 2, VERTICAL_TEXT_COUNT };
   // Whether a vertical book's page-turn buttons follow its page progression or keep their usual sides.
@@ -441,6 +444,15 @@ class CrossPointSettings {
     DARKNESS_LIGHT = 4,
     TEXT_DARKNESS_COUNT
   };
+  // How much heavier than its file a TTF or OTF reading font is drawn, in the steps the font engine counts
+  // (ttf::kMaxWeight): each adds half of 1/64 em to every stroke. Built-in and .cpfont fonts are bitmaps and have none.
+  enum FONT_WEIGHT {
+    FONT_WEIGHT_NORMAL = 0,
+    FONT_WEIGHT_HALF = 1,
+    FONT_WEIGHT_ONE = 2,
+    FONT_WEIGHT_ONE_AND_HALF = 3,
+    FONT_WEIGHT_COUNT
+  };
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
   enum IMAGE_DITHERING {
     IMAGE_DITHER_BAYER = 0,
@@ -510,6 +522,9 @@ class CrossPointSettings {
   // A body paragraph's first-line indent: Book's Style (the book's, one em where it sets none and extra paragraph
   // spacing is off), or a size the reader chose. See ParagraphIndent.h.
   uint8_t paragraphIndent = PARAGRAPH_INDENT_FROM_BOOK;
+  // The gaps between words and the space between letters, each a step of TextSpacing.h.
+  uint8_t wordSpacing = WORD_SPACING_DEFAULT;
+  uint8_t characterSpacing = CHARACTER_SPACING_DEFAULT;
   // The interval Auto Turn last ran at, in seconds: where its picker opens. The reader starts it from the menu.
   uint8_t autoTurnSeconds = 30;
 #if defined(FREEINK_DEVICE_MURPHY) && FREEINK_DEVICE_MURPHY && !FREEINK_MURPHY_GRAY
@@ -520,6 +535,7 @@ class CrossPointSettings {
   // Text darkness (0 = normal, 1 = dark, 2 = extra dark). Default 1 preserves
   // historical AA rendering (both grayscale shades drawn in the MSB pass).
   uint8_t textDarkness = DARKNESS_DARK;
+  uint8_t fontWeight = FONT_WEIGHT_NORMAL;
   // EPUB reading orientation settings
   // 0 = portrait (default), 1 = landscape clockwise, 2 = inverted, 3 = landscape counter-clockwise
   uint8_t orientation = PORTRAIT;
@@ -566,6 +582,8 @@ class CrossPointSettings {
   // Widow and orphan control: a page ends early rather than leave a paragraph's first or last line alone on it.
   // Off, every page fills (#579: on a page of ten lines the rule could leave two empty).
   uint8_t widowOrphanControl = 1;
+  // Page Fill: what is left at the foot of a full page goes between its lines, so that pages end at the same height.
+  uint8_t pageFill = 0;
   // Snap near-body font sizes (within ±10% of the body size) to plain body text, so publisher
   // sizing renders native — both inline wrappers like <span style="font-size:0.92em"> around whole
   // paragraphs and a size stated on the block itself (p.body { font-size: 1.1em }). Default on.

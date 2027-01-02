@@ -18,7 +18,7 @@ int streamGet(SecureHttpClient& http, const std::string& url, DownloadSink& sink
   auto body = [&](const uint8_t* data, size_t len) -> bool {
     if (!sink.write(data, len)) return false;  // abort
     sink.downloaded += len;
-    if (sink.progress && sink.total > 0) {
+    if (sink.progress) {
       if (!sink.progress(sink.downloaded, sink.total)) return false;
     }
     return true;
@@ -178,7 +178,7 @@ int chunkedGet(SecureHttpClient& http, const std::string& url, DownloadSink& sin
       received += len;
       sink.downloaded = offset;
       sink.total = totalKnown ? total : 0;
-      if (sink.progress && sink.total > 0 && !sink.progress(sink.downloaded, sink.total)) return false;
+      if (sink.progress && !sink.progress(sink.downloaded, sink.total)) return false;
       return true;
     };
 

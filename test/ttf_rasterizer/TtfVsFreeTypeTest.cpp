@@ -63,7 +63,7 @@ void compareWithFreeType(const std::string& name, const std::vector<uint8_t>& da
   const uint32_t ppem = ppemFromPoints(points);
   Rasterizer rasterizer;
   const bool emboldened = strength.x != 0 || strength.y != 0;
-  ScratchPlan plan = planScratch(face, ppem, kPoolBytesFlash);
+  ScratchPlan plan = planScratch(face, ppem);
   // Emboldened and slanted glyphs grow past what the plan sized the output for: every one under 4 KB is compared.
   if (emboldened || slant) plan.outputBytes = kMaxOutputBytes;
   ASSERT_TRUE(rasterizer.allocate(plan));
@@ -181,7 +181,10 @@ TEST_P(TtfVsFreeType, EveryGlyphMatchesFreeType) {
 TEST_P(TtfVsFreeType, EveryGlyphEmboldenedMatchesFreeType) {
   for (const uint32_t points : {8u, kPoints, 40u}) {
     const Strength engine = emboldenStrength(ppemFromPoints(points));
-    for (const Strength& strength : {engine, Strength{engine.x, engine.x}}) {  // the engine's; FreeType's own
+    // The engine's bold; FreeType's own; the lightest Font Weight; the heaviest on synthetic bold.
+    for (const Strength& strength :
+         {engine, Strength{engine.x, engine.x}, drawnStrength(ppemFromPoints(points), false, 1),
+          drawnStrength(ppemFromPoints(points), true, kMaxWeight)}) {
       SCOPED_TRACE(testing::Message() << points << " pt, " << strength.x << "," << strength.y << "/64");
       Comparison c;
       compareWithFreeType(GetParam(), data, bytes, face, points, &c, strength);
@@ -218,7 +221,7 @@ TEST_P(TtfVsFreeTypeOverlap, OversampledOverlapsStayWithinThreePercent) {
   ASSERT_TRUE(reference.ok());
   const uint32_t ppem = ppemFromPoints(kPoints);
   Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppem, kPoolBytesFlash)));
+  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppem)));
   uint32_t overlapGlyphs = 0;
   uint64_t pixels = 0, differ = 0;
   for (uint32_t g = 0; g < face.numGlyphs; ++g) {
@@ -274,26 +277,31 @@ INSTANTIATE_TEST_SUITE_P(OverlapFonts, TtfVsFreeTypeOverlap,
                                            "NotoSans/NotoSans-Italic.ttf", "NotoSans/NotoSans-BoldItalic.ttf"),
                          testName);
 
-TEST(TtfPoolSize, ThePoolNeverChangesTheOutput) {
-  // Spec 2: the pool size is a speed dial only. Every glyph of a text face, with three pools.
+TEST(TtfWorkRegion, ItsSizeNeverChangesTheOutput) {
+  // Spec 2: the room for the cells is a speed dial only. Every glyph of a text face, with three work regions, the two
+  // the boards take among them.
   const std::vector<uint8_t> data = readFont("SourceSerif4Caption/SourceSerif4Caption-Regular.ttf");
   FontBytes bytes(data.data(), static_cast<uint32_t>(data.size()));
   Face face;
   ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
   const uint32_t ppem = ppemFromPoints(kPoints);
-  Rasterizer small, flash, sd;
-  ASSERT_TRUE(small.allocate(planScratch(face, ppem, 2048)));
-  ASSERT_TRUE(flash.allocate(planScratch(face, ppem, kPoolBytesFlash)));
-  ASSERT_TRUE(sd.allocate(planScratch(face, ppem, kPoolBytesSd)));
+  Rasterizer small, usual, large;
+  ScratchPlan plan = planScratch(face, ppem);
+  plan.workBytes = kWorkBytesSmall;
+  ASSERT_TRUE(usual.allocate(plan));
+  plan.workBytes = 4096;
+  ASSERT_TRUE(small.allocate(plan));
+  plan.workBytes = kWorkBytesPsram;
+  ASSERT_TRUE(large.allocate(plan));
   for (uint16_t g = 0; g < face.numGlyphs; ++g) {
     EpdGlyph a{}, b{}, c{};
     ASSERT_EQ(Status::Ok, small.render(bytes, face, g, ppem, &a));
-    ASSERT_EQ(Status::Ok, flash.render(bytes, face, g, ppem, &b));
-    ASSERT_EQ(Status::Ok, sd.render(bytes, face, g, ppem, &c));
+    ASSERT_EQ(Status::Ok, usual.render(bytes, face, g, ppem, &b));
+    ASSERT_EQ(Status::Ok, large.render(bytes, face, g, ppem, &c));
     ASSERT_EQ(0, std::memcmp(&a, &b, sizeof a)) << g;
     ASSERT_EQ(0, std::memcmp(&a, &c, sizeof a)) << g;
-    ASSERT_EQ(0, std::memcmp(small.output(), flash.output(), a.dataLength)) << g;
-    ASSERT_EQ(0, std::memcmp(small.output(), sd.output(), a.dataLength)) << g;
+    ASSERT_EQ(0, std::memcmp(small.output(), usual.output(), a.dataLength)) << g;
+    ASSERT_EQ(0, std::memcmp(small.output(), large.output(), a.dataLength)) << g;
   }
 }
 
@@ -363,7 +371,10 @@ TEST_P(TtfVsFreeTypeCff, EveryGlyphMatchesFreeType) {
 TEST_P(TtfVsFreeTypeCff, EveryGlyphEmboldenedMatchesFreeType) {
   for (const uint32_t points : {8u, kPoints, 40u}) {
     const Strength engine = emboldenStrength(ppemFromPoints(points));
-    for (const Strength& strength : {engine, Strength{engine.x, engine.x}}) {  // the engine's; FreeType's own
+    // The engine's bold; FreeType's own; the lightest Font Weight; the heaviest on synthetic bold.
+    for (const Strength& strength :
+         {engine, Strength{engine.x, engine.x}, drawnStrength(ppemFromPoints(points), false, 1),
+          drawnStrength(ppemFromPoints(points), true, kMaxWeight)}) {
       SCOPED_TRACE(testing::Message() << points << " pt, " << strength.x << "," << strength.y << "/64");
       Comparison c;
       compareWithFreeType(GetParam(), data, bytes, face, points, &c, strength);
@@ -502,14 +513,14 @@ TEST(TtfGolden, TheDeviceBenchExpectsThisOutput) {
   Face face;
   ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
   Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(40), kPoolBytesFlash)));
+  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(40))));
   const uint32_t hash = serifHash(rasterizer, bytes, face, [] {});
   EXPECT_EQ(ttf_golden::kSerifRegular14pt, hash) << std::hex << hash;
 }
 
 TEST(TtfCffGolden, TrueTypeOutputIsUnchanged) {
-  // One block for a CFF face and Source Serif 4 Caption, as a family of both plans it (the interpreter's region moves
-  // the output region), and a CFF glyph drawn before each TrueType one: Caption comes out as the device bench expects.
+  // One block for a CFF face and Source Serif 4 Caption, as a family of both plans it, and a CFF glyph drawn before
+  // each TrueType one: Caption comes out as the device bench expects.
   const std::vector<uint8_t> otf = readCffTestFont("NotoSansJP-Cff.otf");
   FontBytes otfBytes(otf.data(), static_cast<uint32_t>(otf.size()));
   Face cff;
@@ -520,9 +531,7 @@ TEST(TtfCffGolden, TrueTypeOutputIsUnchanged) {
   ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
   const uint32_t ppem = ppemFromPoints(40);
   Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate(
-      mergePlans(planScratch(cff, ppem, kPoolBytesFlash), planScratch(face, ppem, kPoolBytesFlash))));
-  EXPECT_EQ(kCffDecoderBytes, rasterizer.plan().decoderBytes);
+  ASSERT_TRUE(rasterizer.allocate(mergePlans(planScratch(cff, ppem), planScratch(face, ppem))));
   uint16_t cffGlyph = 0;
   uint32_t cffDrawn = 0;
   const uint32_t hash = serifHash(rasterizer, bytes, face, [&] {
@@ -572,7 +581,7 @@ TEST(TtfVsFreeTypeSynthetic, CompoundsMatchFreeTypeBitForBit) {
   Face face;
   ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
   Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate({64, 16, kMaxOutputBytes, kPoolBytesFlash}));
+  ASSERT_TRUE(rasterizer.allocate({kMaxOutputBytes}));
   for (const uint32_t points : {8u, kPoints, 40u}) {
     const FreeTypeReference reference(data, points);
     ASSERT_TRUE(reference.ok());

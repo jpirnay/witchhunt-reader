@@ -19,7 +19,8 @@
 ///   bits, as a page program interrupted mid-way can. A sector being erased at the cut is left half
 ///   erased. Reads keep working, so a test can inspect the chip.
 /// - map() returns a live view of the memory: later programs and erases show through it, as ESP-IDF keeps
-///   a mapping coherent after a write. Mappings are limited to freePages MMU pages.
+///   a mapping coherent after a write. Mappings are limited to freePages MMU pages, and each takes the first free run
+///   of them long enough, as ESP-IDF's does: pages free in shorter pieces map nothing.
 class SimNorFlash final : public NorFlash {
  public:
   explicit SimNorFlash(const uint32_t bytes, const uint32_t freePages = 32)
@@ -75,9 +76,18 @@ class SimNorFlash final : public NorFlash {
   const uint8_t* map(const uint32_t offset, const uint32_t len) override {
     if (len == 0 || !inRange(offset, len)) return nullptr;
     const uint32_t pages = (offset % kMapPageBytes + len + kMapPageBytes - 1) / kMapPageBytes;
-    if (mappedPages_ + pages > freePages_) return nullptr;
+    uint32_t first = 0;
+    for (bool taken = true; taken;) {
+      taken = false;
+      for (const Mapping& m : maps_) {
+        if (first >= m.first + m.pages || m.first >= first + pages) continue;
+        first = m.first + m.pages;
+        taken = true;
+      }
+    }
+    if (first + pages > freePages_) return nullptr;
     mappedPages_ += pages;
-    maps_.push_back({mem_.data() + offset, pages});
+    maps_.push_back({mem_.data() + offset, first, pages, offset / kMapPageBytes});
     return mem_.data() + offset;
   }
 
@@ -124,12 +134,21 @@ class SimNorFlash final : public NorFlash {
     return total;
   }
   uint32_t mappings() const { return static_cast<uint32_t>(maps_.size()); }
+  /// The mappings that hold the page `offset` lies in. ESP-IDF invalidates the cache of one of them after a write, so a
+  /// page written while it is mapped must have no more.
+  uint32_t mappingsOf(const uint32_t offset) const {
+    const uint32_t page = offset / kMapPageBytes;
+    return static_cast<uint32_t>(std::count_if(
+        maps_.begin(), maps_.end(), [page](const Mapping& m) { return page >= m.at && page < m.at + m.pages; }));
+  }
   uint8_t* raw() { return mem_.data(); }
 
  private:
   struct Mapping {
     const uint8_t* ptr;
+    uint32_t first;  // of the MMU pages it took
     uint32_t pages;
+    uint32_t at;  // the flash page it starts in
   };
 
   bool inRange(const uint32_t offset, const uint32_t len) const {

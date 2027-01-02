@@ -54,21 +54,23 @@ struct Reference {
 };
 
 /// The stem fitter's reference values as TtfFont measures them for a style and a script (TtfFontSet::fitReferences):
-/// Default, the OS/2 lines, then the face's 'o', emboldened when `bold`; a shaped script, its own characters
-/// (Rasterizer::measureScript). Loads them into `rasterizer`: call before loading the glyph.
+/// Default, the OS/2 lines, then the face's 'o', emboldened when `bold` and at the Font Weight; a shaped script, its
+/// own characters (Rasterizer::measureScript). Loads them into `rasterizer`: call before loading the glyph.
 inline ttf::StemFitReferences fitReferencesOf(ttf::Rasterizer& rasterizer, FontBytes& bytes, const ttf::Face& face,
                                               const uint32_t ppem, const bool bold,
-                                              const ttf::FitScript script = ttf::FitScript::Default) {
+                                              const ttf::FitScript script = ttf::FitScript::Default,
+                                              const uint8_t weight = 0) {
+  const ttf::Strength strength = ttf::drawnStrength(ppem, bold, weight);
   if (script != ttf::FitScript::Default) {
     ttf::StemFitReferences references;
-    EXPECT_EQ(ttf::Status::Ok, rasterizer.measureScript(bytes, face, ppem, bold, script, &references));
+    EXPECT_EQ(ttf::Status::Ok, rasterizer.measureScript(bytes, face, ppem, strength, script, &references));
     return references;
   }
-  ttf::StemFitReferences references = ttf::stemFitLines(face, ppem);
+  ttf::StemFitReferences references = ttf::stemFitLines(face, ppem, strength.y);
   const uint16_t o = ttf::glyphIndex(bytes, face, 'o');
   EpdGlyph metrics{};
   if (o != 0 && rasterizer.load(bytes, face, o, ppem, &metrics) == ttf::Status::Ok) {
-    if (!bold || rasterizer.embolden(ttf::emboldenStrength(ppem), &metrics) == ttf::Status::Ok) {
+    if (!strength.any() || rasterizer.embolden(strength, &metrics) == ttf::Status::Ok) {
       rasterizer.measureStemFit(&references);
     }
   }
@@ -78,21 +80,23 @@ inline ttf::StemFitReferences fitReferencesOf(ttf::Rasterizer& rasterizer, FontB
 /// What the rasterizer draws for a glyph at a pixels-per-em (26.6), emboldened at the engine's strength when `bold`,
 /// then fitted as TtfFont fits it: a code point's glyph with its block's script's references, a glyph key's
 /// (`byGlyph`: `id` is a glyph ID) with the face's shaped script's. A face whose script has no rules draws it unfitted.
+/// `weight`: at that Font Weight step too, which leaves the advance alone when `kept`.
 inline Reference drawnGlyph(const std::vector<uint8_t>& file, const bool byGlyph, const uint32_t id,
-                            const uint32_t ppem, const bool bold) {
+                            const uint32_t ppem, const bool bold, const uint8_t weight = 0, const bool kept = false) {
   FontBytes bytes(file.data(), static_cast<uint32_t>(file.size()));
   ttf::Face face;
   EXPECT_EQ(ttf::FaceStatus::Ok, ttf::parseFace(bytes, &face));
   ttf::Rasterizer rasterizer;
   EXPECT_TRUE(rasterizer.allocate(
-      ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash, bold)));
+      ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, bold, false, false, weight)));
   const ttf::FitScript script = byGlyph ? ttf::FitScript::Shaped : ttf::fitScriptOf(id);
-  const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, bold, script);
+  const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, bold, script, weight);
   const uint16_t gid = byGlyph ? static_cast<uint16_t>(id) : ttf::glyphIndex(bytes, face, id);
   Reference ref;
   EXPECT_EQ(ttf::Status::Ok, rasterizer.load(bytes, face, gid, ppem, &ref.metrics));
-  if (bold) {
-    EXPECT_EQ(ttf::Status::Ok, rasterizer.embolden(ttf::emboldenStrength(ppem), &ref.metrics));
+  const ttf::Strength strength = ttf::drawnStrength(ppem, bold, weight, kept);
+  if (strength.any()) {
+    EXPECT_EQ(ttf::Status::Ok, rasterizer.embolden(strength, &ref.metrics));
   }
   if (references.fits) {
     EXPECT_EQ(ttf::Status::Ok, rasterizer.fit(references, !face.italic, &ref.metrics));

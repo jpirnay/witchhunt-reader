@@ -31,7 +31,9 @@ constexpr uint16_t MAX_STRING = 1024;
 // recorded under another value is rebuilt. Revision 1: ProtectedPaths::holdsNoBooks at any depth
 // (revision 0 skipped only the root's .crosspoint and System Volume Information). Revision 2: also
 // the firmware's own files at the root, its resource folders and the crash report (FirmwareFiles).
-constexpr uint8_t ACCEPT_RULES_REVISION = 2;
+// Revision 3: macOS metadata (AppleDouble ._* and .DS_Store/.Trashes/.Spotlight-V100/.fseventsd)
+// excluded by holdsNoBooks even when Show Hidden Files is on.
+constexpr uint8_t ACCEPT_RULES_REVISION = 3;
 constexpr uint8_t acceptRules(const bool showHidden) {
   return static_cast<uint8_t>((ACCEPT_RULES_REVISION << 1) | (showHidden ? 1 : 0));
 }
@@ -44,8 +46,9 @@ static_assert(acceptRules(false) != acceptRules(true) && acceptRules(false) != 0
 // index whose hashes were made another way is rebuilt, and its join makes each author's hash again
 // from the name the index stores: the old ones would not meet the new. Revision 0 hashed the folded
 // name as written, so "Abel,Barbara" and "Barbara Abel" were two authors; 1 reads a name with one
-// comma surname first and keeps only its letters and digits.
-constexpr uint8_t AUTHOR_KEYS_REVISION = 1;
+// comma surname first and keeps only its letters and digits; 2 normalizes typographic punctuation,
+// folds Cyrillic/Greek/Vietnamese case/diacritics, and handles generational suffixes (Jr./Sr./II-IV).
+constexpr uint8_t AUTHOR_KEYS_REVISION = 2;
 // Where the index and a build's working files live on the card. A host test keeps them in a folder of its own.
 #ifndef LIBRARY_INDEX_DIR
 #define LIBRARY_INDEX_DIR "/.crosspoint/library"

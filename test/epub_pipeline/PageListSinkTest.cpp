@@ -10,6 +10,7 @@
 #include "Epub/parsers/PageListSink.h"
 #include "HalStorage.h"
 #include "Serialization.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -20,7 +21,7 @@ class PageListSinkTest : public testing::Test {
   fs::path dir;
 
   void SetUp() override {
-    dir = fs::temp_directory_path() /
+    dir = hostTempDir() /
           (std::string("page_list_sink_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(dir);
     fs::create_directories(dir);

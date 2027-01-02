@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 
+#include "DarkPicture.h"
 #include "Ops.h"
 #include "boards/All.h"
 using namespace sim;
@@ -134,6 +135,13 @@ std::vector<NamedSeq> handCases() {
       {"ctl-onepass",
        "one-pass pages, or the gray frame, where the board has them",
        {{K::OnePassPage, 1}, {K::OnePassPage, 2}, {K::GrayFramePage, 3}, {K::GrayFramePage, 4}, {K::PageFast, 5}}},
+      // A book's picture in gray with "Refresh After Image Pages" off: no HALF follows it.
+      {"picture-turn",
+       "a page with a dithered picture and its gray, 2 turns",
+       {{K::RenderedPage, 1}, {K::PictureGray, 2}, {K::RenderedPage, 3}, {K::PageFast, 4}}},
+      {"picture-overlay",
+       "... a popup over the picture, a turn",
+       {{K::RenderedPage, 1}, {K::PictureGray, 2}, {K::Overlay, 3}, {K::RenderedPage, 4}}},
       // #1115: Sunlight Fading Fix, a power-down after every refresh.
       {"fade-menu",
        "power-down after every refresh: a menu's moves",
@@ -162,6 +170,24 @@ std::vector<NamedSeq> handCases() {
       {"rest-onepass",
        "one-pass pages, a page with the full sync, a one-pass turn",
        {{K::OnePassPage, 1}, {K::OnePassPage, 2}, {K::RestedPage, 3}, {K::OnePassPage, 4}, {K::PageFast, 5}}},
+  };
+}
+
+// For a panel the chip drives itself (the T5S3 with SQUID): what the app does between two pages.
+std::vector<NamedSeq> chipCases() {
+  return {
+      {"chip-idle",
+       "a turn, the device idles until the panel is off, 2 turns",
+       {{K::RenderedPage, 1}, {K::IdlePowerOff, 0}, {K::RenderedPage, 2}, {K::PageFast, 3}}},
+      {"chip-idle-gray",
+       "... after a page with its gray",
+       {{K::RenderedPage, 1}, {K::GrayPass, 0}, {K::IdlePowerOff, 0}, {K::RenderedPage, 2}, {K::GrayPass, 0}}},
+      {"chip-turn",
+       "from idle, a turn with the panel powered ahead, one that comes to nothing, idle again",
+       {{K::IdlePowerOff, 0}, {K::TurnPowered, 2}, {K::TurnPowered, 1}, {K::IdlePowerOff, 0}, {K::PageFast, 3}}},
+      {"chip-lost-scan",
+       "a page whose scan breaks off, its gray, a popup, a turn",
+       {{K::RenderedPage, 1}, {K::LostScan, 2}, {K::GrayPass, 0}, {K::Overlay, 3}, {K::RenderedPage, 4}}},
   };
 }
 
@@ -316,6 +342,7 @@ int main(int argc, char** argv) {
   for (auto& make : boardRegistry()) {
     std::string id, title;
     std::vector<OpKind> kinds;
+    std::vector<NamedSeq> sequences = handCases();
     {
       auto board = make();
       id = board->id;
@@ -323,6 +350,8 @@ int main(int argc, char** argv) {
       board->prepare();
       Sim s(*board, apps[0]);
       Runner probe(s);
+      if (s.m.chipDriven())
+        for (auto& c : chipCases()) sequences.push_back(std::move(c));
       std::printf(
           "BOARD %s | %s | env %s | %dx%d | driver %s | model %s | psram-arena %d | settle %d | has-run %d | "
           "buffers %s | gray-overlay %d | composes-one-pass %d | gray-frame %d | fast-needs-host-frame %d\n",
@@ -366,7 +395,7 @@ int main(int argc, char** argv) {
         continue;
       }
       if (cases) {
-        for (const auto& c : handCases()) {
+        for (const auto& c : sequences) {
           const bool trace = traceCase == c.id;
           if (trace) std::printf("  trace %s on %s, %s: %s\n", c.id, id.c_str(), an.c_str(), describe(c.seq).c_str());
           const Outcome o = runSeq(make, app, c.seq, trace);
@@ -376,6 +405,14 @@ int main(int argc, char** argv) {
               id.c_str(), an.c_str(), c.id, o.failed ? "FAIL" : "ok", o.hard, o.soft, firstText(o).c_str(),
               o.stats.fastAsked, o.stats.differential, o.stats.clean, o.stats.gray, o.stats.promoted,
               o.stats.planeWrites);
+        }
+        // A page with a picture, which no operation draws (DarkPicture.h). --trace picture shows both.
+        const PictureCases pictures = pictureCases(make, app, traceCase == "picture");
+        for (const bool dark : {false, true}) {
+          const PictureCase& c = dark ? pictures.darkPicture : pictures.picture;
+          std::printf("CASE %s | %s | %s | %s | hard %d soft %d | %s | %s\n", id.c_str(), an.c_str(),
+                      dark ? "dark-picture" : "picture", c.failed ? "FAIL" : "ok", c.hard, c.soft, c.first.c_str(),
+                      c.what.c_str());
         }
 #if SIM_DUAL
         for (char row : {'r', 'a', 'b', 'c', 'd', 'e', 'f'}) {

@@ -3,6 +3,7 @@ add_executable(HyphenationEvaluationTest
   ScopedLanguageHyphenatorTest.cpp
   IndicFallbackTest.cpp
   HyphenatorScratchTest.cpp
+  WordBreaksTest.cpp
   ${REPO_ROOT}/lib/Epub/Epub/hyphenation/Hyphenator.cpp
   ${REPO_ROOT}/lib/Epub/Epub/hyphenation/LanguageRegistry.cpp
   ${REPO_ROOT}/lib/Epub/Epub/hyphenation/LiangHyphenation.cpp

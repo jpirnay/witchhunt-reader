@@ -27,6 +27,7 @@
 #include "Epub/Page.h"
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -56,7 +57,7 @@ constexpr int kInlineWrapSpine = 6;
 constexpr int kInlineBreakSpine = 7;
 
 std::string freshCacheDir(const std::string& tag) {
-  const auto dir = fs::temp_directory_path() / "anchor_map_test" / tag;
+  const auto dir = hostTempDir() / "anchor_map_test" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir.string();

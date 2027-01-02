@@ -10,9 +10,6 @@ add_executable(FontInstallerTest
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp
 )
 
-# The real I18n.h, for I18n::PACK_DIR: it includes the generated I18nKeys.h (see test/CMakeLists.txt).
-add_dependencies(FontInstallerTest i18n_generated)
-
 target_include_directories(FontInstallerTest PRIVATE
   # The in-memory card with FAT's case-blind names, ahead of test/shims' HalStorage.h, whose exists() is always false.
   ${REPO_ROOT}/test/file_replace
@@ -21,8 +18,8 @@ target_include_directories(FontInstallerTest PRIVATE
   ${REPO_ROOT}/src
   ${REPO_ROOT}/lib/EpdFont
   ${REPO_ROOT}/lib/FsHelpers
+  # The real I18n.h, for I18n::PACK_DIR.
   ${REPO_ROOT}/lib/I18n
-  ${I18N_GENERATED_DIR}
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/lib/Utf8

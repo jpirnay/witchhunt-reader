@@ -3,13 +3,9 @@ add_executable(HomeMenuTest
   ${REPO_ROOT}/src/activities/home/HomeMenu.cpp
 )
 
-# HomeMenu.h names StrIds, so it needs the generated I18nKeys.h; nothing here translates.
-add_dependencies(HomeMenuTest i18n_generated)
-
 target_include_directories(HomeMenuTest PRIVATE
   ${REPO_ROOT}/src
   ${REPO_ROOT}/lib/I18n
-  ${I18N_GENERATED_DIR}
   ${REPO_ROOT}/lib
   # Epub/ProgressPpb.h, the status bar's progress type.
   ${REPO_ROOT}/lib/Epub

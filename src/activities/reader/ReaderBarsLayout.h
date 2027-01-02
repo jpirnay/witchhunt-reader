@@ -19,10 +19,11 @@
 // Two bands over the page, which stays standing between them:
 //  - the top bar: back out of the book on the left, the book's title, the page's star on the right, and on a board
 //    with a reading light the light drawer's button beside the star;
-//  - the bottom band: the tab bar (Navigation, Progress, Layout, Orientation, More: an icon each) and the open panel
-//    above it: Navigation (the chapter list, the starred pages, a printed page, leaving the book), Progress (where the
-//    book and the chapter stand, the time spent in the book, previous chapter / Go to % / next chapter, and KOReader
-//    sync's pull and push where it is set up), Layout (ReaderLayoutSheet) or Orientation (the four ways to hold it).
+//  - the bottom band: the tab bar (Navigation, Progress, Text, Layout, Orientation, More: an icon each) and the open
+//    panel above it: Navigation (the chapter list, the starred pages, a printed page, leaving the book), Progress
+//    (where the book and the chapter stand, the time spent in the book, previous chapter / Go to % / next chapter, and
+//    KOReader sync's pull and push where it is set up), Text or Layout (the two parts of ReaderLayoutSheet) or
+//    Orientation (the four ways to hold it).
 //
 // A screen too short to leave a strip of page under a panel gives the panel the whole height: the top bar goes
 // (coversPage). A list too long for one column takes two (listColumns). A screen too short even for that has no such
@@ -66,12 +67,12 @@ enum class Button : uint8_t {
   Light,
 };
 
-enum class Tab : uint8_t { Navigation, Progress, Layout, Orientation, More, Count };
+enum class Tab : uint8_t { Navigation, Progress, Text, Layout, Orientation, More, Count };
 constexpr uint8_t kTabCount = static_cast<uint8_t>(Tab::Count);
 
 // What the keys' cursor rests on. None on a touch board until a key moves it: a cursor nobody asked for would only say
-// which control the next Confirm hits, and a finger needs no such hint. List: a row of the Navigation or Orientation
-// list (Model::listFocus).
+// which control the next Confirm hits, and a finger needs no such hint. Layout: a target of the Layout sheet, on either
+// of its tabs. List: a row of the Navigation or Orientation list (Model::listFocus).
 enum class Focus : uint8_t {
   None,
   Exit,
@@ -89,7 +90,33 @@ enum class Focus : uint8_t {
 };
 
 // The panel open above the tab bar.
-enum class Panel : uint8_t { None, Progress, Layout, Navigation, Orientation };
+enum class Panel : uint8_t { None, Progress, Text, Layout, Navigation, Orientation };
+
+// The panel `tab` opens; none for More, which opens the reader menu.
+constexpr Panel panelOf(const Tab tab) {
+  switch (tab) {
+    case Tab::Navigation:
+      return Panel::Navigation;
+    case Tab::Progress:
+      return Panel::Progress;
+    case Tab::Text:
+      return Panel::Text;
+    case Tab::Layout:
+      return Panel::Layout;
+    case Tab::Orientation:
+      return Panel::Orientation;
+    case Tab::More:
+    case Tab::Count:
+      break;
+  }
+  return Panel::None;
+}
+
+// The panel is the Layout sheet, and the part of it that it shows.
+constexpr bool isSheet(const Panel panel) { return panel == Panel::Text || panel == Panel::Layout; }
+constexpr ReaderLayoutSheet::Part partOf(const Panel panel) {
+  return panel == Panel::Text ? ReaderLayoutSheet::Part::Text : ReaderLayoutSheet::Part::Layout;
+}
 
 // One row of the Navigation or Orientation list. `marked`: the orientation the book is read in.
 struct ListRow {
@@ -120,7 +147,7 @@ struct Model {
   // Progress's sync row, where KOReader sync is set up; null leaves it out.
   const char* syncPullLabel = nullptr;
   const char* syncPushLabel = nullptr;
-  // The Layout sheet, while it is the panel. Its focus is the target the cursor is on when focus is Layout.
+  // The Layout sheet, while a part of it is the panel. Its focus is the target the cursor is on when focus is Layout.
   const ReaderLayoutSheet::Model* layout = nullptr;
   // The row of it the bars are folded to, or kAllRows for none: then nothing else of them is there. And what its band
   // covers of the page beyond its rules, above and below: the rest of a line of text one of them would cut.
@@ -266,8 +293,9 @@ inline int16_t panelHeight(const Model& model, const Metrics& metrics, const int
       const uint8_t rows = stacksRows(model, metrics, screenHeight) ? rowCount(model) : uint8_t{1};
       return progressHeight(metrics, rows, showsSyncRow(model, metrics, screenHeight));
     }
+    case Panel::Text:
     case Panel::Layout:
-      return ReaderLayoutSheet::height(metrics.sheet);
+      return ReaderLayoutSheet::height(metrics.sheet, partOf(model.panel));
     case Panel::Navigation:
     case Panel::Orientation:
       return listHeight(metrics, listRows(model.listCount, listColumns(model, metrics, screenHeight)));
@@ -279,11 +307,6 @@ inline int16_t panelHeight(const Model& model, const Metrics& metrics, const int
 // has no such panel: its tab hands over to the reader.
 inline bool panelFits(const Model& model, const Metrics& metrics, const int16_t screenHeight) {
   return metrics.rule + metrics.tabBar + panelHeight(model, metrics, screenHeight) <= screenHeight;
-}
-
-// The Layout sheet as the panel, for the tab's check before it opens.
-inline bool layoutFits(const Metrics& metrics, const int16_t screenHeight) {
-  return metrics.rule + metrics.tabBar + ReaderLayoutSheet::height(metrics.sheet) <= screenHeight;
 }
 
 // The panel takes the whole height: with the top bar there it would leave less than a finger's width of page.
@@ -302,7 +325,7 @@ inline int16_t bottomHeight(const Model& model, const Metrics& metrics, const in
 
 // The Layout sheet is folded to one of its rows.
 inline bool folded(const Model& model) {
-  return model.panel == Panel::Layout && model.foldedRow != ReaderLayoutSheet::kAllRows;
+  return isSheet(model.panel) && model.foldedRow != ReaderLayoutSheet::kAllRows;
 }
 
 // The bars as `over` lies hide all of them as `under` lay: the top bar is there in both or `over` takes the whole
@@ -310,7 +333,7 @@ inline bool folded(const Model& model) {
 // from `under` to `over` paints over the frame on the panel; one that does not cover it leaves part of the old panel
 // there, and the page under it is drawn again.
 inline bool covers(const Model& over, const Model& under, const Metrics& metrics, const int16_t screenHeight) {
-  if (folded(over)) return folded(under) && over.foldedRow == under.foldedRow;
+  if (folded(over)) return folded(under) && over.panel == under.panel && over.foldedRow == under.foldedRow;
   return bottomHeight(over, metrics, screenHeight) >= bottomHeight(under, metrics, screenHeight);
 }
 
@@ -328,7 +351,7 @@ inline fui::Rect bottomRect(const fui::Rect& area, const Model& model, const Met
 // The Layout sheet's rect: the bottom band above the tab bar, below the rule.
 inline fui::Rect sheetRect(const fui::Rect& area, const Model& model, const Metrics& metrics) {
   const fui::Rect bottom = bottomRect(area, model, metrics);
-  const int16_t height = ReaderLayoutSheet::height(metrics.sheet);
+  const int16_t height = ReaderLayoutSheet::height(metrics.sheet, partOf(model.panel));
   return fui::Rect{bottom.x, static_cast<int16_t>(bottom.bottom() - metrics.tabBar - height), bottom.width, height};
 }
 
@@ -336,10 +359,11 @@ inline fui::Rect sheetRect(const fui::Rect& area, const Model& model, const Metr
 // a rule above and below. The whole sheet has room for both rules and the line: its own rule, and the tab bar.
 inline fui::Rect foldRect(const fui::Rect& area, const Model& model, const Metrics& metrics) {
   const auto row = static_cast<uint8_t>(model.foldedRow);
-  const int16_t top = ReaderLayoutSheet::rowTop(sheetRect(area, model, metrics), metrics.sheet, row);
+  const fui::Rect cell =
+      ReaderLayoutSheet::cellRect(sheetRect(area, model, metrics), metrics.sheet, partOf(model.panel), row, 0);
   const int edge = metrics.sheet.gap + metrics.rule;
-  return fui::Rect{area.x, static_cast<int16_t>(top - edge), area.width,
-                   static_cast<int16_t>(ReaderLayoutSheet::rowHeight(metrics.sheet, row) + metrics.hint + 2 * edge)};
+  return fui::Rect{area.x, static_cast<int16_t>(cell.y - edge), area.width,
+                   static_cast<int16_t>(cell.height + metrics.hint + 2 * edge)};
 }
 
 // The line under the row in `band`, half the gap clear of the row and of the rule.
@@ -447,7 +471,8 @@ void build(ScreenT& screen, const Model& model, const Metrics& metrics, const fu
                 white);
     target.fill(fui::Rect{band.x, band.y, band.width, metrics.rule}, black);
     target.fill(fui::Rect{band.x, static_cast<int16_t>(band.bottom() - metrics.rule), band.width, metrics.rule}, black);
-    ReaderLayoutSheet::build(screen, sheetRect(area, model, metrics), *model.layout, metrics.sheet, model.foldedRow);
+    ReaderLayoutSheet::build(screen, sheetRect(area, model, metrics), *model.layout, metrics.sheet, partOf(model.panel),
+                             model.foldedRow);
     if (model.unfoldHint) {
       fui::TextStyle style = theme.smallText;
       style.align = fui::TextAlign::Center;
@@ -498,8 +523,9 @@ void build(ScreenT& screen, const Model& model, const Metrics& metrics, const fu
   fui::tabBar(screen.frame(),
               fui::Rect{bottom.x, static_cast<int16_t>(bottom.bottom() - metrics.tabBar), bottom.width, metrics.tabBar},
               tabs);
-  if (model.panel == Panel::Layout && model.layout) {
-    ReaderLayoutSheet::build(screen, sheetRect(area, model, metrics), *model.layout, metrics.sheet);
+  if (isSheet(model.panel) && model.layout) {
+    ReaderLayoutSheet::build(screen, sheetRect(area, model, metrics), *model.layout, metrics.sheet,
+                             partOf(model.panel));
     return;
   }
   if (model.panel == Panel::Navigation || model.panel == Panel::Orientation) {

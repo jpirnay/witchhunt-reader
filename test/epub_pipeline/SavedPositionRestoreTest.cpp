@@ -35,6 +35,7 @@
 #include "src/activities/reader/EpubNavigationTarget.h"
 #include "src/activities/reader/EpubProgressRecord.h"
 #include "test/bookmarks/StoreContents.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -67,7 +68,7 @@ struct Built {
 };
 
 Built build(const std::string& tag, const int spine = kSpine, const uint16_t viewportHeight = 800) {
-  const auto dir = fs::temp_directory_path() / "saved_position_restore_test" / tag;
+  const auto dir = hostTempDir() / "saved_position_restore_test" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   Built out;
@@ -391,7 +392,7 @@ TEST(SavedPositionRestore, ALiveBuildAnswersAsTheFinishedChapterWill) {
       reference.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(reference.section->pageCount / 2));
   ASSERT_TRUE(offset.has_value());
 
-  const auto dir = fs::temp_directory_path() / "saved_position_restore_test" / "offset_live";
+  const auto dir = hostTempDir() / "saved_position_restore_test" / "offset_live";
   fs::remove_all(dir);
   fs::create_directories(dir);
   auto epub = std::make_shared<Epub>(kFixture, dir.string());
@@ -451,7 +452,7 @@ Section::BuildParams turnedParams(const uint16_t viewportWidth) {
 }
 
 fs::path emptyDir(const std::string& tag) {
-  const auto dir = fs::temp_directory_path() / "saved_position_restore_test" / tag;
+  const auto dir = hostTempDir() / "saved_position_restore_test" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir;
@@ -1334,7 +1335,7 @@ std::string sentences(const int count) {
 // A chapter of text and pictures: 'T' a few pages of text, 'P' a picture that fills a page in both layouts, 'W' one
 // so wide that two share an upright page, 'Q' one that fills an upright page and leaves room for text on a sideways
 // one, 'E' a table with an empty cell, which has no place in the text and is where a build can be cut off,
-// 'X' markup that ends any build.
+// 'X' a comment that never ends, which ends any build.
 std::shared_ptr<Epub> picturedBook(const std::string& tag, const std::string& parts) {
   std::string body;
   std::vector<SyntheticFile> files;
@@ -1348,7 +1349,7 @@ std::shared_ptr<Epub> picturedBook(const std::string& tag, const std::string& pa
       continue;
     }
     if (part == 'X') {
-      body += "<p>broken</q>\n";
+      body += "<p>broken<!-- \n";
       continue;
     }
     const std::string name = "p" + std::to_string(files.size()) + ".png";

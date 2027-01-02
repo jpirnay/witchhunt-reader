@@ -539,17 +539,17 @@ SPINE 5 href=OEBPS/chapter6.xhtml pages=2 truncated=0 cssFallback=0
    W x=18 s=0 z=100 t=2.
    W x=41 s=0 z=100 t=Section
    W x=114 s=0 z=100 t=B
-  LINE y=236 x=0 align=2 mult=1.400 hfid=0 words=7
-   W x=-4 s=1 z=100 t=Bare
-   W x=63 s=1 z=100 t=li
-   W x=95 s=1 z=100 t=outside
-   W x=204 s=1 z=100 t=any
-   W x=260 s=1 z=100 t=list
-   W x=321 s=1 z=100 t=(no
-   W x=381 s=1 z=100 t=bullet
-  LINE y=270 x=0 align=2 mult=1.400 hfid=0 words=2
-   W x=128 s=1 z=100 t=should
-   W x=230 s=1 z=100 t=appear)
+  LINE y=236 x=0 align=2 mult=1.400 hfid=0 words=6
+   W x=41 s=1 z=100 t=Bare
+   W x=108 s=1 z=100 t=li
+   W x=140 s=1 z=100 t=outside
+   W x=249 s=1 z=100 t=any
+   W x=305 s=1 z=100 t=list
+   W x=366 s=1 z=100 t=(no
+  LINE y=270 x=0 align=2 mult=1.400 hfid=0 words=3
+   W x=82 s=1 z=100 t=bullet
+   W x=174 s=1 z=100 t=should
+   W x=276 s=1 z=100 t=appear)
   LINE y=304 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=18 s=0 z=100 t=The
    W x=55 s=0 z=100 t=line
@@ -729,24 +729,24 @@ SPINE 6 href=OEBPS/chapter7.xhtml pages=1 truncated=0 cssFallback=0
    W x=0 s=0 z=100 t=sentence.
   LINE y=404 x=0 align=2 mult=1.400 hfid=0 words=1
    W x=174 s=1 z=100 t=Ordinals
-  LINE y=438 x=0 align=0 mult=1.000 hfid=0 words=12
+  LINE y=438 x=0 align=0 mult=1.000 hfid=0 words=13
    W x=18 s=0 z=100 t=On
-   W x=47 s=0 z=100 t=the
-   W x=88 s=0 z=100 t=1
-   W x=94 s=16 z=50 t=st
-   W x=111 s=0 z=100 t=of
-   W x=143 s=0 z=100 t=January,
-   W x=233 s=0 z=100 t=the
-   W x=274 s=0 z=100 t=2
-   W x=281 s=16 z=50 t=nd
-   W x=298 s=0 z=100 t=quarter
-   W x=373 s=0 z=100 t=begins
-   W x=435 s=0 z=100 t=on
-  LINE y=462 x=0 align=0 mult=1.000 hfid=0 words=4
-   W x=0 s=0 z=100 t=the
-   W x=37 s=0 z=100 t=3
-   W x=45 s=16 z=50 t=rd
-   W x=56 s=0 z=100 t=month.
+   W x=43 s=0 z=100 t=the
+   W x=80 s=0 z=100 t=1
+   W x=86 s=16 z=50 t=st
+   W x=99 s=0 z=100 t=of
+   W x=127 s=0 z=100 t=January,
+   W x=213 s=0 z=100 t=the
+   W x=250 s=0 z=100 t=2
+   W x=257 s=16 z=50 t=nd
+   W x=270 s=0 z=100 t=quarter
+   W x=341 s=0 z=100 t=begins
+   W x=399 s=0 z=100 t=on
+   W x=428 s=0 z=100 t=the
+  LINE y=462 x=0 align=0 mult=1.000 hfid=0 words=3
+   W x=0 s=0 z=100 t=3
+   W x=8 s=16 z=50 t=rd
+   W x=19 s=0 z=100 t=month.
   LINE y=486 x=0 align=2 mult=1.400 hfid=0 words=5
    W x=56 s=1 z=100 t=Nested
    W x=145 s=1 z=100 t=with
@@ -825,16 +825,16 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=43 s=1 z=100 t=Superscript
    W x=218 s=1 z=100 t=and
    W x=282 s=1 z=100 t=Subscript
-  LINE y=76 x=0 align=2 mult=1.400 hfid=0 words=5
-   W x=-1 s=1 z=100 t=Inline
-   W x=92 s=1 z=100 t=style:
-   W x=183 s=1 z=100 t=vertical-
-   W x=310 s=1 z=100 t=align
-   W x=394 s=1 z=100 t=super
-  LINE y=110 x=0 align=2 mult=1.400 hfid=0 words=3
-   W x=81 s=1 z=100 t=(should
-   W x=200 s=1 z=100 t=match
-   W x=286 s=1 z=100 t=<sup>)
+  LINE y=76 x=0 align=2 mult=1.400 hfid=0 words=4
+   W x=36 s=1 z=100 t=Inline
+   W x=129 s=1 z=100 t=style:
+   W x=220 s=1 z=100 t=vertical-
+   W x=347 s=1 z=100 t=align
+  LINE y=110 x=0 align=2 mult=1.400 hfid=0 words=4
+   W x=44 s=1 z=100 t=super
+   W x=119 s=1 z=100 t=(should
+   W x=238 s=1 z=100 t=match
+   W x=324 s=1 z=100 t=<sup>)
   LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=18 s=0 z=100 t=E
    W x=36 s=0 z=100 t==
@@ -959,7 +959,7 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=170 s=0 z=100 t=(should
    W x=248 s=0 z=100 t=look
    W x=295 s=0 z=100 t=identical)
- PAGE 1 elements=11 footnotes=0
+ PAGE 1 elements=9 footnotes=0
   LINE y=0 x=0 align=2 mult=1.400 hfid=0 words=4
    W x=16 s=1 z=100 t=baseline
    W x=135 s=1 z=100 t=reset
@@ -995,29 +995,27 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=189 s=1 z=100 t=run
    W x=243 s=1 z=100 t=via
    W x=297 s=1 z=100 t=CSS
-  LINE y=218 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=218 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=18 s=0 z=100 t=This
-   W x=69 s=0 z=100 t=word
-   W x=103 s=16 z=50 t=has
-   W x=135 s=16 z=50 t=a
-   W x=156 s=16 z=50 t=rather
-   W x=201 s=16 z=50 t=long
-   W x=238 s=16 z=50 t=superscript
-   W x=298 s=16 z=50 t=via
-   W x=328 s=16 z=50 t=CSS
-   W x=360 s=0 z=100 t=continuing
-  LINE y=242 x=0 align=0 mult=1.000 hfid=0 words=1
-   W x=0 s=0 z=100 t=normally.
-  LINE y=266 x=0 align=0 mult=1.000 hfid=0 words=10
+   W x=57 s=0 z=100 t=word
+   W x=91 s=16 z=50 t=has
+   W x=111 s=16 z=50 t=a
+   W x=120 s=16 z=50 t=rather
+   W x=153 s=16 z=50 t=long
+   W x=178 s=16 z=50 t=superscript
+   W x=226 s=16 z=50 t=via
+   W x=244 s=16 z=50 t=CSS
+   W x=264 s=0 z=100 t=continuing
+   W x=366 s=0 z=100 t=normally.
+  LINE y=242 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=18 s=0 z=100 t=This
-   W x=70 s=0 z=100 t=word
-   W x=104 s=32 z=50 t=has
-   W x=137 s=32 z=50 t=a
-   W x=159 s=32 z=50 t=rather
-   W x=205 s=32 z=50 t=long
-   W x=243 s=32 z=50 t=subscript
-   W x=295 s=32 z=50 t=via
-   W x=326 s=32 z=50 t=CSS
-   W x=359 s=0 z=100 t=continuing
-  LINE y=290 x=0 align=0 mult=1.000 hfid=0 words=1
-   W x=0 s=0 z=100 t=normally.
+   W x=57 s=0 z=100 t=word
+   W x=91 s=32 z=50 t=has
+   W x=111 s=32 z=50 t=a
+   W x=120 s=32 z=50 t=rather
+   W x=153 s=32 z=50 t=long
+   W x=178 s=32 z=50 t=subscript
+   W x=217 s=32 z=50 t=via
+   W x=235 s=32 z=50 t=CSS
+   W x=255 s=0 z=100 t=continuing
+   W x=357 s=0 z=100 t=normally.

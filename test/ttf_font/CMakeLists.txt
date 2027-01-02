@@ -6,6 +6,7 @@ add_executable(TtfFontTest
   TtfFontTest.cpp
   TtfRegistryTest.cpp
   CardFontCopyTest.cpp
+  TtfFamilyWeightTest.cpp
   ${REPO_ROOT}/test/flash_area/SimFlashArea.cpp
   ${REPO_ROOT}/lib/hal/FlashAreaRegion.cpp
   ${REPO_ROOT}/lib/hal/FlashFontPartition.cpp
@@ -39,6 +40,7 @@ add_executable(TtfFontTest
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfCffCharString.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfCffLoad.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfFace.cpp
+  ${REPO_ROOT}/lib/EpdFont/ttf/TtfOutlineStream.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfRasterizer.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfStemFit.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/third_party/freetype/ftgrays.c

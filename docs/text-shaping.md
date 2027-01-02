@@ -62,7 +62,14 @@ cluster or draw an Arabic or Myanmar letter unshaped.
 
 ## A paragraph, step by step
 
-`ParsedText::layoutAndExtractLines` runs these for a paragraph, or for a pass of a long one.
+`ParsedText::layoutAndExtractLines` runs these for a paragraph, or for a pass of a long one. Before them,
+`writeOutBismillah` replaces a sign no glyph can hold: U+FDFD, a whole phrase in one code point, which the shipped
+families draw 10 to 12 em wide, past the 255 px of a glyph's box above about 10 pt (Naskh) or 12 pt (Sans). Where the
+token's face draws Arabic and its sign does not fit at the size, or it has none (`IndicShaper::writesOutBismillah`), the
+token becomes the phrase's four words. They are tokens as the book's own, so they wrap and stretch and the steps below
+shape them; they are about 8 to 10 em wide together, too wide for one piece on a narrow screen. They are parts of one
+parser token (`splitPart`) at the sign's offset, so positions are those of the sign. A sign that fits, one in a ruby
+group and one in a vertical column stay.
 
 1. **Whether the pass shapes** (`decideShaping`, after `decideBidi`): it does when a token holds a byte sequence of
    U+0900-0DFF (`IndicShaper::holdsIndic`), in a paragraph that needs bidi or not; or when the paragraph needs bidi, a
@@ -280,8 +287,8 @@ right to left, and marks Indic, Arabic, and Myanmar books as shaped-script (`sha
   flags) over the distinct words of the Hindi and Arabic bench chapters: the table reads, the digest tests,
   `mayApply`/`mayStart`, the lookup loop and `settings()`, the skipping iterator, coverage and class lookups, the
   chained-context and GSUB dispatch, and the hot normalization and cmap functions. They execute 91% of the engine's
-  instructions; the whole hot path (15 KB) reaches 92-95%. The S3 links the same functions into IRAM; other targets
-  and the host leave `OT_HOT` empty.
+  instructions; the whole hot path (15 KB) reaches 92-95%. The S3 boards link the same functions into IRAM,
+  all but the T5S3 (`CP_SHAPER_IN_IRAM=0` in `[lilygo_board]`); other targets and the host leave `OT_HOT` empty.
   - X3, parse ms (median of three cold builds; 2026-11-09): master en 1,147, he 2,217, ar 6,339, hi 5,383; the
     engine's CPU work alone (no IRAM) ar 6,071, hi 4,950; with `OT_HOT` ar 4,789 (-24%), hi 4,177 (-22%); Latin and
     Hebrew unchanged.
@@ -291,7 +298,15 @@ right to left, and marks Indic, Arabic, and Myanmar books as shaped-script (`sha
   - The ESP32-S3 boards (X4 Pro, X4 Classic, T5S3, Murphy, Picco, EEGO A4, Sticky) fetch code through a 32 KB instruction cache of their own (8 ways, 32 B lines;
     the prebuilt core's 16 KB until `CP_S3_ICACHE_32KB`, `docs/contributing/board-support.md`, "Instruction cache"),
     beside a 32 KB data cache for the font reads and PSRAM. Its IRAM comes out of internal RAM that allocations over 4 KB
-    leave alone (they go to PSRAM). What `OT_HOT` gains on an S3 is not measured, with either cache.
+    leave alone (they go to PSRAM).
+  - T5S3 with the 32 KB cache, `parse=` ms (median of 12-13 cold builds; 2026-12-31), `OT_HOT` on, then off: a Hindi
+    chapter of 17 pages 1,896 and 2,048 (+8%), an Arabic one of 20 pages 2,154 and 2,362 (+10%), an English one of 22
+    pages 929 and 875, which is no difference: its times fall into two groups, near 870 and 950, either way. Half the
+    builds ran from images with padding between the functions, so that the code sat on other cache lines. With the 16 KB
+    cache it gained more (one image each): hi 2,722 and 3,071, ar 3,187 and 3,824.
+  - Off, it returns 7.2 KB of internal RAM. The T5S3 has the least to spare, so it runs the engine from flash
+    (`docs/contributing/board-support.md`, "Instruction cache"). The Murphy and the X4 Pro never went below 88 KB free in
+    the same tests and keep it on. So do the Picco, the X4 Classic, the EEGO A4 and the Sticky, which are not measured.
 - **Anchors in integer maths** (deviation 22, `Scale::emExactX`). HarfBuzz scales a GPOS anchor in float
   (`em_fscale_x`); the C3 has no FPU. Here an anchor stays exact, in output units times the face's units per em, and
   only the difference `hbRound` takes is rounded, half up. It differs from HarfBuzz's float only where that lands an
@@ -585,7 +600,7 @@ a line's tokens by the bidi levels. PR 4b teaches it to carry shaped pieces.
 ## What is not shaped yet
 
 - **Presentation forms**: the code points of U+FB50-FDFF and FE70-FEFF are no run members (they are formed already) and
-  draw as plain text.
+  draw as plain text. The Bismillah sign alone is written out where it does not fit ("A paragraph, step by step").
 - **A number sign in a left-to-right paragraph with European digits**: the sign is AN and the digits EN, two levels
   there, so the run spans two bidi segments and is drawn as its code points; with Arabic-Indic digits, or in a
   right-to-left paragraph (where the European digits become AN), it is shaped.
@@ -801,7 +816,8 @@ What is left is in [complex-scripts.md](future_work/complex-scripts.md).
 - `test/text_shaping`: `IndicShaper` (runs, pieces, context, the piecewise loop, refusals), `TextShapingMerge`,
   `IndicRuns`; `FixtureShapingFace.h` is the shared test face.
 - `test/shaped_store` (`ShapedStore`), `test/word_shape_cache` (`WordShapeCache`), `test/memory_arena` (the watermark).
-- `test/word_size_layout/ShapedLayoutTest.cpp`: `ShapedLayout` (widths, merges, splits, refusals, keys) and
+- `test/word_size_layout/ShapedLayoutTest.cpp`: `ShapedLayout` (widths, merges, splits, refusals, keys, the Bismillah
+  sign against its words in the four shipped Arabic fonts) and
   `ShapedLine` (pieces on the line).
 - `test/text_block_range/TextBlockGlyphTest.cpp` (`TextBlockGlyphForms`), `test/ttf_font/TtfShapingTest.cpp`
   (`ShapingFacePlans` among them), `test/ot_shaper` (the plan's memos against the walk).

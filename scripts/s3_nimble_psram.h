@@ -30,3 +30,8 @@
 #define CONFIG_BT_NIMBLE_L2CAP_COC_MAX_NUM 0
 #undef CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE
 #define CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE 5120
+
+// The prebuilt core keeps the keys of 3 remotes, the SDK lists 4 (BleKeyboardHost::kMaxBonds): pairing the fourth would
+// delete the first one's keys. The C3's rebuilt core asks for 4 too ([firmware_tuned] in platformio.ini).
+#undef CONFIG_BT_NIMBLE_MAX_BONDS
+#define CONFIG_BT_NIMBLE_MAX_BONDS 4

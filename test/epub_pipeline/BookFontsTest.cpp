@@ -21,6 +21,7 @@
 #include "SaxParser/SaxParser.h"
 #include "StoredZipWriter.h"
 #include "ZipFile.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -56,8 +57,7 @@ struct BookFontsTest : testing::Test {
   bool deflated = false;  // the chapters as DEFLATE entries, read through an inflate ring, as real books have them
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("book_fonts_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work = hostTempDir() / (std::string("book_fonts_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }
@@ -424,9 +424,8 @@ TEST_F(BookFontsTest, TheTextReferenceDoesNotHideEarlierItems) {
 }
 
 TEST_F(BookFontsTest, ABinarySpineItemIsNoText) {
-  std::string binary = "<body>";
+  std::string binary = "\xFF\xD8\xFF\xE0";  // a picture
   for (int i = 0; i < 2048; ++i) binary += static_cast<char>(i & 0xFF);
-  binary += "</body>";
   const auto epub = book(kProbeCss, {binary, prose("indent", 2 * 1024)});
   EXPECT_EQ(family("EBGaramond"), detect(*epub));  // found() expects no failure
 }

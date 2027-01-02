@@ -79,7 +79,8 @@ const Shaped* shape(const EpdFontFamily& family, EpdFontFamily::Style style, con
 
 /// drawText's pen over `text` in `family`'s `style` at the font's own size: the sum of its advances and kerning,
 /// snapped per glyph as drawText snaps it. Asks nothing of beginText(); GfxRenderer::getTextAdvanceX is this walk.
-int codepointAdvance(const EpdFontFamily& family, const char* text, EpdFontFamily::Style style);
+/// `spacingFP`: as getTextAdvanceX takes it; UI text has none.
+int codepointAdvance(const EpdFontFamily& family, const char* text, EpdFontFamily::Style style, int32_t spacingFP = 0);
 
 /// The width UI text measures unscaled (GfxRenderer::rawTextWidth), beginText() included: its shaped form's advance
 /// when `mayShape` and shape() gives one, else the ink box of its reordered form (EpdFontFamily::getTextDimensions).

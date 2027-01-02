@@ -17,15 +17,12 @@ add_executable(KeyboardLayoutSetTest
 target_include_directories(KeyboardLayoutSetTest PRIVATE
   ${REPO_ROOT}/src
   ${REPO_ROOT}/lib/I18n
-  ${I18N_GENERATED_DIR}
   ${REPO_ROOT}/lib
   ${REPO_ROOT}/test/epub_pipeline
   ${REPO_ROOT}/test/zip_entry_reader
   ${REPO_ROOT}/test/shims
   ${REPO_ROOT}/freeink-sdk/libs/ui/FreeInkUI/include
 )
-
-add_dependencies(KeyboardLayoutSetTest i18n_generated)
 
 target_link_libraries(KeyboardLayoutSetTest PRIVATE
   crosspoint_test_common

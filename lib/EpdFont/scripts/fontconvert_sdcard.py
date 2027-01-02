@@ -77,7 +77,9 @@ INTERVAL_PRESETS = {
     "ethiopic":    [(0x1200, 0x137F), (0x1380, 0x139F), (0x2D80, 0x2DDF)],
     "vietnamese":  [(0x01A0, 0x01B0), (0x1EA0, 0x1EF9)],
     "punctuation": [(0x2000, 0x206F)],
-    "cjk":         [(0x3000, 0x303F), (0x3040, 0x309F), (0x30A0, 0x30FF),
+    # U+3200-32FF, Enclosed CJK Letters and Months (㈱ ㉑ ㋐), ported from crosspoint-reader PR #4906
+    # (Osakana Taro).
+    "cjk":         [(0x3000, 0x303F), (0x3040, 0x309F), (0x30A0, 0x30FF), (0x3200, 0x32FF),
                     (0x4E00, 0x9FFF), (0xF900, 0xFAFF), (0xFF00, 0xFFEF)],
     "hangul":      [(0xAC00, 0xD7AF), (0x1100, 0x11FF), (0x3130, 0x318F)],
     # Matches the built-in font intervals from fontconvert.py exactly
@@ -627,13 +629,14 @@ def rasterize_font_style(fontfile, size, intervals, style_id=0):
             pixels4g = []
             px = 0
             abs_pitch = abs(bitmap.pitch)
+            coverage = bitmap.buffer  # once: freetype-py copies the whole bitmap at every read
             for y in range(bitmap.rows):
                 if bitmap.pitch >= 0:
                     row_offset = y * abs_pitch
                 else:
                     row_offset = (bitmap.rows - 1 - y) * abs_pitch
                 for x in range(bitmap.width):
-                    v = bitmap.buffer[row_offset + x]
+                    v = coverage[row_offset + x]
                     if x % 2 == 0:
                         px = (v >> 4)
                     else:

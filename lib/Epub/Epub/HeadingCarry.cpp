@@ -50,10 +50,10 @@ const char* localName(const char* name) {
   return colon ? colon + 1 : name;
 }
 
-// The shape of spine item `spine`, Other too for one the layout's parser would stop in. The scanner alone follows the
-// tags and not their names, and no stray "<": it took "<h2>Chapter 1 < more</h2>" for a heading, and the build that
-// laid it out with the next file ended at the second '<', without a word of the chapter. False when it could not be
-// read or checked.
+// The shape of spine item `spine`, Other too for one with an error in its markup. The scanner alone follows the tags
+// and not their names, and no stray "<": what it makes of such a file is not what the layout's parser does. It took
+// "<h2>Chapter 1 < more</h2>" for a heading, and the build that laid it out with the next file ended at the second '<',
+// without a word of the chapter. False when it could not be read or checked.
 bool shapeOf(const Epub& epub, const int spine, const size_t inflatedSize, BuildArena* scratch, Shape& shape) {
   constexpr auto kProfile = SaxParser::Profile::Lean;  // the same parse, the attributes not kept
   const size_t stateBytes = SaxParser::stateBytes(kProfile);
@@ -68,7 +68,7 @@ bool shapeOf(const Epub& epub, const int spine, const size_t inflatedSize, Build
     // As ChapterHtmlSlimParser reads it: void tags repaired, and a named entity is the caller's to resolve.
     ok = parser.init(
         nullptr, [](void*, const char*, const char**) {}, [](void*, const char*) {}, nullptr,
-        [](void*, const char*, int) {}, /*htmlVoidTagRepair=*/true, kProfile);
+        [](void*, const char*, int) {}, /*htmlVoidTagRepair=*/true, kProfile, SaxParser::Errors::Stop);
     if (!ok) LOG_INF("HCA", "Spine %d: no %u B to check it", spine, static_cast<unsigned>(stateBytes));
     constexpr char kRoot[] = "<body>";
     ok = ok && parser.feed(reinterpret_cast<const uint8_t*>(kRoot), sizeof(kRoot) - 1);

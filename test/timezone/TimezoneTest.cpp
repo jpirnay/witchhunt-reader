@@ -165,6 +165,13 @@ TEST(TimezoneConsistency, DetectionSendsUtcToUtcAndLisbonToLondon) {
   ASSERT_TRUE(timezone_detect::mapIanaTimezone("Europe/Madrid", index));
   EXPECT_EQ(std::string(timezones::table()[index].name), "Berlin / Paris / Madrid / Rome");
 
+  // British Columbia moved to permanent UTC-7 (crosspoint-reader PR #4994).
+  ASSERT_TRUE(timezone_detect::mapIanaTimezone("America/Vancouver", index));
+  EXPECT_EQ(std::string(timezones::table()[index].name), "Phoenix / Vancouver");
+  EXPECT_EQ(std::string(timezones::table()[index].posixTz), "MST7");
+  ASSERT_TRUE(timezone_detect::mapIanaTimezone("America/Los_Angeles", index));
+  EXPECT_EQ(std::string(timezones::table()[index].name), "Los Angeles");
+
   EXPECT_FALSE(timezone_detect::mapIanaTimezone("Mars/Olympus_Mons", index));
 }
 

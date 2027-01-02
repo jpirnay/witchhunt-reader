@@ -242,12 +242,17 @@ TEST_F(BookReaderOverridesFileTest, TheFileKeepsItsBytes) {
   overrides.extraParagraphSpacingOverride = 0;
   overrides.textDarknessOverride = 1;
   overrides.profileOverride = 5;
+  overrides.fontWeightOverride = 2;
+  overrides.wordSpacingOverride = 6;
+  overrides.characterSpacingOverride = 4;
   ASSERT_TRUE(BookReaderOverridesFile::save(dir_, overrides));
 
-  const unsigned char expected[] = {'B', 'O', 1,    2,   2,   18,  // header
+  const unsigned char expected[] = {'B', 'O', 1,    2,   2,   21,  // header
                                     1,   1,   0xFF, 12,  1,   2,   1,   0,   1,
                                     0,   1,   6,    1,   1,   20,  0,   1,  // master's 17
                                     5,                                      // the profile
+                                    2,                                      // the font weight
+                                    6,   4,                                 // the word and character spacing
                                     8,   'L', 'i',  't', 'e', 'r', 'a', 't', 'a'};
   EXPECT_EQ(readBytes(), std::string(std::begin(expected), std::end(expected)));
 }
@@ -258,6 +263,25 @@ TEST_F(BookReaderOverridesFileTest, AFileFromBeforeProfilesHasNonePicked) {
   ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
   EXPECT_EQ(read.profileOverride, -1);
   EXPECT_EQ(read.textDarknessOverride, 1);
+  EXPECT_EQ(read.sdFontFamilyOverride, "Literata");
+}
+
+TEST_F(BookReaderOverridesFileTest, AFileFromBeforeFontWeightsFollowsTheSetting) {
+  writeBytes(fileWith(18, 1, "Literata"));
+  BookReaderOverrides read;
+  ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
+  EXPECT_EQ(read.fontWeightOverride, -1);
+  EXPECT_EQ(read.profileOverride, 1);
+  EXPECT_EQ(read.sdFontFamilyOverride, "Literata");
+}
+
+TEST_F(BookReaderOverridesFileTest, AFileFromBeforeTheTextSpacingsFollowsTheSettings) {
+  writeBytes(fileWith(19, 1, "Literata"));
+  BookReaderOverrides read;
+  ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
+  EXPECT_EQ(read.wordSpacingOverride, -1);
+  EXPECT_EQ(read.characterSpacingOverride, -1);
+  EXPECT_EQ(read.fontWeightOverride, 1);
   EXPECT_EQ(read.sdFontFamilyOverride, "Literata");
 }
 

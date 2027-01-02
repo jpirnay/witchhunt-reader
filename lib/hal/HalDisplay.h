@@ -121,13 +121,21 @@ class HalDisplay {
 
   // Dark mode: the panel shows every frame inverted, white on black. The frame buffers keep their
   // colours and nothing draws differently; the SDK inverts each frame on its way to the panel and
-  // back (FreeInkDisplay::setInverted), promotes the first FAST after a change to HALF, and sends
-  // inverted frames B/W: the gray planes do not survive inversion. Only a single push whose driver
-  // mirrors its greys keeps them (invertsGrayFrame(): the LilyGo T5S3). Pictures keep their own
-  // polarity by drawing inverted (GfxRenderer::keepsImagePolarity).
+  // back (FreeInkDisplay::setInverted), and promotes the first FAST after a change to HALF. Inverted
+  // frames go out B/W, and the gray planes are not inverted with them. Two kinds of panel show grays
+  // all the same: one whose driver mirrors the greys of its single push (invertsGrayFrame(): the
+  // LilyGo T5S3), and one whose gray waveform is good over an inverted page
+  // (graysPicturesWhileInverted()). Pictures keep their own polarity by drawing inverted
+  // (GfxRenderer::keepsImagePolarity).
   void setInverted(bool inverted);
   bool isInverted() const;
   bool invertsGrayFrame() const;
+  // Output is inverted and the panel lays a gray pass over such a page: copyGrayscale*Buffers() and the gray refresh,
+  // as in normal polarity. The pass is for pictures alone. Drawn inverted, a picture is on the glass as in normal
+  // polarity, so the planes that gray it there gray it here, and every pixel they leave out rests. A glyph's edge is
+  // white on the glass already, where the pass has nothing to lighten. Always false in normal polarity, where the gray
+  // pass asks nothing of this.
+  bool graysPicturesWhileInverted() const;
   // Whether a page with a picture or a large gray area should go out with FULL_REFRESH: without it the page before
   // shows through such areas, and the FULL is short (the LilyGo T5S3 on SQUID).
   bool picturesWantFullRefresh() const;

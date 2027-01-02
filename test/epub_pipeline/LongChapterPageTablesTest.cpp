@@ -12,7 +12,6 @@
 #include <ChunkedVector.h>
 #include <esp_heap_caps.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <cstdio>
 #include <filesystem>
@@ -25,6 +24,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -59,8 +59,7 @@ std::string longChapterBody() {
 
 // Per process, so test runs in parallel worktrees never share a book or a cache.
 fs::path freshWorkDir(const std::string& tag) {
-  const auto dir =
-      fs::temp_directory_path() / ("long_chapter_page_tables_" + std::to_string(static_cast<long>(getpid()))) / tag;
+  const auto dir = hostTempDir() / "long_chapter_page_tables" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir;

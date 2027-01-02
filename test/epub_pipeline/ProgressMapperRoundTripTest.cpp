@@ -28,6 +28,7 @@
 #include "GfxRenderer.h"
 #include "KOReaderSync/ChapterXPathIndexer.h"
 #include "KOReaderSync/ProgressMapper.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -100,7 +101,7 @@ struct RoundTripFixture : testing::TestWithParam<std::string> {
     for (char& c : tag) {
       if (c == '/') c = '_';
     }
-    work = fs::temp_directory_path() / "progress_mapper_roundtrip" / tag;
+    work = hostTempDir() / "progress_mapper_roundtrip" / tag;
     fs::remove_all(work);
     fs::create_directories(work);
     epub = std::make_shared<Epub>(GetParam(), (work / "cache").string());
@@ -174,9 +175,8 @@ TEST_P(RoundTripFixture, ChapterStartStaysOnFirstPageWhateverThePercentageSays) 
 
 // A page start that pushes as a text point comes back on exactly that offset; one that pushes as
 // an element path resolves on or before it. This is the counting agreement between the parser's
-// LUT and the two mappers, with no allowance. An element match is anchored at its first direct
-// text or its END tag, which is no page start, so toCrossPoint does not hand its offset to the
-// reader (the paragraph LUT or the estimate lands it); its anchor is checked at the resolver.
+// LUT and the two mappers, with no allowance. An element is matched where it starts, which can be
+// before the text the page starts with, never after it.
 TEST_P(RoundTripFixture, EveryTextPointComesBackExactly) {
   const int spineCount = epub->getSpineItemsCount();
   int textPoints = 0;
@@ -199,9 +199,8 @@ TEST_P(RoundTripFixture, EveryTextPointComesBackExactly) {
         uint32_t anchor = 0;
         ASSERT_TRUE(ChapterXPathIndexer::findProgressForXPath(epub, spine, ko.xpath, intra, exact, nullptr, &anchor))
             << "spine " << spine << " page " << page << " via " << ko.xpath;
+        EXPECT_TRUE(exact) << "spine " << spine << " page " << page << " via " << ko.xpath;
         EXPECT_LE(anchor, *start) << "spine " << spine << " page " << page << " via " << ko.xpath;
-        EXPECT_FALSE(ProgressMapper::toCrossPoint(epub, ko).hasVisibleTextOffset)
-            << "spine " << spine << " page " << page << " via " << ko.xpath;
         continue;
       }
       ++textPoints;

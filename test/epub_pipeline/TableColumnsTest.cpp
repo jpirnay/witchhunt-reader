@@ -492,7 +492,10 @@ TEST(TableColumnReaderTest, StopsWhereTheGridDoes) {
   };
   EXPECT_EQ(kept, stopsAfter("<table>" + row + "</table>", "<table><tr><td>another table</td></tr></table>"));
   EXPECT_EQ(kept, stopsAfter("<table>" + row + "<tr><td><table>", "<tr><td>one inside it</td></tr></table>"));
-  EXPECT_EQ(kept, shown(read("<table>" + row + "<tr><td>broken</p></td></tr></table>").needs));
+  EXPECT_EQ(kept, shown(read("<table>" + row + "<tr><td>broken<!-- </td></tr></table>").needs));
+  // An error the layout reads past is read past here.
+  EXPECT_EQ(column("broken", "broken") + "p0",
+            shown(read("<table>" + row + "<tr><td>broken</p></td></tr></table>").needs));
   std::string endless = "<table>";
   while (endless.size() < 2 * TableColumnReader::kMaxBytes) endless += row;
   const Read got = read(endless);
@@ -628,6 +631,22 @@ TEST_F(TableColumnsLayout, GivesTheRoomToTheColumnWithTheText) {
   EXPECT_EQ(460, std::accumulate(tables[0].widths.begin(), tables[0].widths.end(), 0));
   EXPECT_GE(tables[0].widths[0], widthOf("Dehydratedpotatoesandonions") + 3 * kSpace + kPad);
   EXPECT_EQ("Dehydrated potatoes and onions", tables[0].rows[0][0]);
+}
+
+// Where the chapter has shown an error before the table, a cell ends at the next one's start tag for the layout. It
+// does for the reader that measures the columns as well, though that one begins at the table: the bold ends with its
+// cell.
+TEST_F(TableColumnsLayout, MeasuresATableWithoutItsEndTagsAsItIsLaidOut) {
+  const std::string error = "<p>Before.</x></p>";
+  const std::string rest = "<td>Dehydrated potatoes and onions</table><p>After.</p>";
+  const std::vector<Table> whole = layout(error + "<table><tr><td><b>Ounces</b></td><td>Ounces</td>" + rest);
+  const std::vector<Table> open = layout(error + "<table><tr><td><b>Ounces<td>Ounces" + rest);
+  ASSERT_EQ(1u, whole.size());
+  ASSERT_EQ(1u, open.size());
+  EXPECT_EQ(whole[0].rows, open[0].rows);
+  EXPECT_EQ("Ounces ", open[0].bold);
+  EXPECT_EQ(whole[0].bold, open[0].bold);
+  EXPECT_EQ(whole[0].widths, open[0].widths);
 }
 
 // The card does not give one piece of the table while it is measured. The rows before it set the columns, and the

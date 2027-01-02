@@ -2,12 +2,12 @@
 // every later open, with memory to spare or not, so the end of the chapter stayed missing for good. It is built once
 // more now, beside the file that is there: only a build that got further takes its place (Section::createSectionFile).
 // The file remembers the try, so a chapter the heap can never hold opens at once from then on. A chapter cut off by a
-// fault of its own (broken markup) is left as it is: it would end at the same place every time.
+// fault of its own (markup that is not read past: a comment that never ends) is left as it is: it would end at the same
+// place every time.
 #include <Arduino.h>
 #include <HalStorage.h>
 #include <esp_heap_caps.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -30,6 +30,7 @@
 #include "src/StarAnchoring.h"
 #include "src/activities/reader/ChapterRebuilds.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -70,7 +71,7 @@ struct Book {
   GfxRenderer renderer;
 
   explicit Book(const std::string& tag, const std::string& chapter = body())
-      : work(fs::temp_directory_path() / ("cut_chapter_rebuild_" + std::to_string(static_cast<long>(getpid()))) / tag) {
+      : work(hostTempDir() / "cut_chapter_rebuild" / tag) {
     fs::remove_all(work);
     fs::create_directories(work);
     epub = syntheticBook(work, 0, chapter);
@@ -172,9 +173,37 @@ TEST(CutChapterRebuild, AWholeChapterIsNotBuiltAgain) {
   EXPECT_FALSE(rebuilds.due(*section, 0));
 }
 
-// Broken markup ends the chapter at the same place in every build.
+// An error that is read past costs the chapter nothing, and it has nothing to say about it.
+TEST(CutChapterRebuild, AChapterWithAMarkupErrorIsWhole) {
+  Book good("good", paragraphs("lead", kLeadParagraphs) + "<p>odd</p>" + paragraphs("tail", kTailParagraphs));
+  const auto expected = good.section();
+  ASSERT_TRUE(expected->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  Book book("mended", paragraphs("lead", kLeadParagraphs) + "<p>odd</b></p>" + paragraphs("tail", kTailParagraphs));
+  const auto section = book.section();
+  ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  EXPECT_FALSE(section->isTruncatedCache());
+  EXPECT_EQ(section->cut(), Section::Cut::None);
+  EXPECT_EQ(section->pageCount, expected->pageCount);
+  EXPECT_EQ(lastWord(*section), "tail" + std::to_string(kTailParagraphs - 1));
+}
+
+// One that took text with it has: the "<" began no tag, and what came behind it was read as attributes, as browsers do.
+// The chapter goes on.
+TEST(CutChapterRebuild, AChapterWhoseMarkupTookTextSaysSo) {
+  Book book("text_lost",
+            paragraphs("lead", kLeadParagraphs) + "<p>five <six seven eight</p>" + paragraphs("tail", kTailParagraphs));
+  const auto section = book.section();
+  ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  EXPECT_EQ(section->cut(), Section::Cut::Markup);
+  EXPECT_FALSE(section->endsBeforeItsText());
+  EXPECT_FALSE(ChapterRebuilds::canComeOutBetter(*section));
+  EXPECT_EQ(lastWord(*section), "tail" + std::to_string(kTailParagraphs - 1));
+}
+
+// A comment that never ends cuts the chapter off at the same place in every build.
 TEST(CutChapterRebuild, AChapterCutByItsOwnMarkupIsNotBuiltAgain) {
-  Book book("broken", paragraphs("lead", kLeadParagraphs) + "<p>odd</b></p>" + paragraphs("tail", kTailParagraphs));
+  Book book("broken", paragraphs("lead", kLeadParagraphs) + "<p>odd<!-- </p>" + paragraphs("tail", kTailParagraphs));
   const auto section = book.section();
   ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
   ASSERT_TRUE(section->isTruncatedCache()) << "the fixture must be cut off by its markup";
@@ -194,12 +223,12 @@ TEST(CutChapterRebuild, AChapterCutByItsOwnMarkupIsNotBuiltAgain) {
 }
 
 // The reader takes a chapter without a page for one it could not lay out, and does not end the book there. One whose
-// file is empty or breaks at once has nothing to lay out: as a book's last, it kept the book from being finished.
+// file is empty or breaks off at once has nothing to lay out: as a book's last, it kept the book from being finished.
 TEST(ChapterWithoutPages, SaysWhetherItHasText) {
   Book book("no_pages");
   const std::string head = "<?xml version=\"1.0\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\">";
   int index = 1;
-  for (const std::string& document : {std::string(), head + "<body></b><p>text</p></body></html>", head + "<body>"}) {
+  for (const std::string& document : {std::string(), head + "<body><!-- <p>text</p></body></html>", head + "<body>"}) {
     book.epub = syntheticBookFromDocument(book.work, index++, document);
     for (const bool styled : {false, true}) {
       SCOPED_TRACE("document '" + document + (styled ? "' with" : "' without") + " the book's style");
@@ -211,6 +240,7 @@ TEST(ChapterWithoutPages, SaysWhetherItHasText) {
       EXPECT_FALSE(section->loadSectionFile(params));
       section->dropLayout();
       EXPECT_TRUE(section->hasNoText()) << "still known when the reader asks";
+      EXPECT_EQ(section->breaksBeforeItsText(), !document.empty()) << "only a file without a byte is called empty";
     }
   }
 }
@@ -227,6 +257,7 @@ TEST(ChapterWithoutPages, DoesNotTakeAFailureForAnEmptyChapter) {
   EXPECT_FALSE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
   HalFile::failWritesFrom = -1;
   EXPECT_FALSE(section->hasNoText()) << "the card";
+  EXPECT_FALSE(section->breaksBeforeItsText());
   EXPECT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
   EXPECT_FALSE(section->hasNoText());
 }
@@ -504,11 +535,11 @@ TEST(CutChapterRebuild, AFileLeftAsideGoesBack) {
   const std::string bytes = bytesOf(file);
   // Its header says "no pages" until it is finished: the count is written last.
   std::string begun = bytes;
-  constexpr size_t kPageCountAt = 22;
+  constexpr size_t kPageCountAt = 50;
   ASSERT_EQ(static_cast<uint8_t>(begun[kPageCountAt]) | static_cast<uint8_t>(begun[kPageCountAt + 1]) << 8, whole);
   begun[kPageCountAt] = begun[kPageCountAt + 1] = 0;
   for (const std::string& unfinished :
-       {std::string(), bytes.substr(0, 10), bytes.substr(0, 60), bytes.substr(0, bytes.size() / 2), begun}) {
+       {std::string(), bytes.substr(0, 10), bytes.substr(0, 80), bytes.substr(0, bytes.size() / 2), begun}) {
     SCOPED_TRACE(unfinished.size());
     std::ofstream(file.string() + ".new", std::ios::binary) << unfinished;
     fs::rename(file, fs::path(file.string() + ".old"));
@@ -1209,7 +1240,7 @@ TEST(ABuildThatComesToLess, AFileTheCardDoesNotGiveIsNotRemoved) {
   }
   HalFile::failReadAt = -1;
   HalFile::failReadAtTimes = -1;
-  EXPECT_GT(refused, 16) << "the fields of the header, and the table of the pages' places";
+  EXPECT_GE(refused, 6) << "the header's version, layout, status, page count and table, and the table itself";
 
   std::vector<size_t> seeks;
   HalFile::seekLog = &seeks;
@@ -1313,9 +1344,9 @@ TEST(ABuildThatComesToLess, AFileThatStaysUnreadableIsGivenUp) {
     const bool nextFails = (round & 1) != 0;
     const bool tableOnly = (round & 2) != 0;
     SCOPED_TRACE(round);
-    // Broken markup: every build of the chapter ends at the same place, and none is whole.
+    // A comment that never ends: every build of the chapter ends at the same place, and none is whole.
     Book book("unread_for_good_" + std::to_string(round),
-              paragraphs("lead", kLeadParagraphs) + "<p>odd</b></p>" + paragraphs("tail", kTailParagraphs));
+              paragraphs("lead", kLeadParagraphs) + "<p>odd<!-- </p>" + paragraphs("tail", kTailParagraphs));
     ASSERT_TRUE(book.section()->createSectionFile(pages(), {}, /*skipEviction=*/true));
     const auto files = book.sectionFiles();
     const UnreadableFile fault(book, files.front(), pages(), tableOnly);

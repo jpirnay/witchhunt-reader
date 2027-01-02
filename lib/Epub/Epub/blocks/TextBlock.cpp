@@ -3,6 +3,7 @@
 #include <BufferedFileIO.h>
 #include <BuildArena.h>
 #include <GfxRenderer.h>
+#include <LetterSpacing.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <Serialization.h>
@@ -559,6 +560,13 @@ uint8_t TextBlock::maxSizePct() const {
   return m;
 }
 
+uint8_t TextBlock::maxSizePctOf(const WordRange& range) {
+  if (range.count == 0 || range.sizes == nullptr || range.sizes->size() < range.first + range.count) return 100;
+  uint8_t m = 0;
+  for (size_t i = 0; i < range.count; i++) m = std::max(m, (*range.sizes)[range.first + i].pct);
+  return m;
+}
+
 uint16_t TextBlock::annotationCount() const {
   if (annotationBytes_ == 0) return 0;
   uint16_t count = 0;
@@ -807,6 +815,16 @@ bool TextBlock::drawsUnscaled() const {
   return true;
 }
 
+int TextBlock::horizontalWidth(const GfxRenderer& renderer, const int font, const char* text,
+                               const EpdFontFamily::Style style, const TextScale scale, const int8_t letterSpacing) {
+  if (letterSpacing != 0) {
+    const int advance = renderer.getTextAdvanceX(font, text, style, renderer.letterSpacingFP(font, letterSpacing));
+    return scale.isOne() ? advance : scale.apply(advance);
+  }
+  return scale.isOne() ? renderer.getTextWidth(font, text, style)
+                       : renderer.getTextWidthScaled(font, text, style, scale);
+}
+
 // Mirrors the per-word geometry in render() below. Kept adjacent to it on
 // purpose: the two must move together.
 TextBlock::WordBox TextBlock::wordBox(const GfxRenderer& renderer, const uint16_t i, const int fontId, const int x,
@@ -841,6 +859,7 @@ TextBlock::WordBox TextBlock::wordBox(const GfxRenderer& renderer, const uint16_
   box.fontId = font;
   box.style = style;
   box.scale = scale;
+  box.letterSpacing = renderStyle.letterSpacing;
   box.x = static_cast<int16_t>(xposArr[i] + x);
   box.y = static_cast<int16_t>(wordY);
   // Scaled measurement, not getTextAdvanceX: a book with publisher font sizes
@@ -848,11 +867,11 @@ TextBlock::WordBox TextBlock::wordBox(const GfxRenderer& renderer, const uint16_
   // narrower than the glyphs actually drawn.
   // A combined word is one em down the column, however many characters it holds. A shaped word is its run's pen.
   const GlyphRun glyphs = glyphForm(i);
-  box.width = static_cast<int16_t>(glyphs.count != 0            ? renderer.glyphRunWidth(font, glyphs, scale)
-                                   : vertical_ && isCombined(i) ? columnEm(renderer, font, style, scale)
-                                   : vertical_ ? verticalTextAdvance(renderer, font, word, style, scale, columnMarks_)
-                                   : scale.isOne() ? renderer.getTextWidth(font, word, style)
-                                                   : renderer.getTextWidthScaled(font, word, style, scale));
+  box.width =
+      static_cast<int16_t>(glyphs.count != 0            ? renderer.glyphRunWidth(font, glyphs, scale)
+                           : vertical_ && isCombined(i) ? columnEm(renderer, font, style, scale)
+                           : vertical_ ? verticalTextAdvance(renderer, font, word, style, scale, columnMarks_)
+                                       : horizontalWidth(renderer, font, word, style, scale, box.letterSpacing));
   box.height =
       static_cast<int16_t>(scale.isOne() ? renderer.getLineHeight(font) : renderer.getLineHeightScaled(font, scale));
   return box;
@@ -897,9 +916,12 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
   // A shaped word (`glyphs`, its glyph form) is drawn as its run, at the position and scale its text would take.
   const bool vertical = vertical_;
   const ColumnMarks marks = columnMarks_;
+  // The line's words take its Character Spacing; its ruby and its emphasis marks are set as the font has them.
+  const int8_t letterSpacing = renderStyle.letterSpacing;
   auto drawRun = [&renderer, vertical, marks](const int font, const int px, const int py, const char* text,
                                               const EpdFontFamily::Style style, const TextScale scale,
-                                              const bool combined = false, const GlyphRun* glyphs = nullptr) {
+                                              const bool combined = false, const GlyphRun* glyphs = nullptr,
+                                              const int8_t spacing = 0) {
     if (glyphs != nullptr) {
       renderer.drawGlyphRun(font, px, py, *glyphs, true, style, scale);
     } else if (vertical && combined) {
@@ -907,20 +929,19 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
     } else if (vertical) {
       drawTextVertical(renderer, font, px, py, text, style, scale, marks);
     } else if (scale.isOne()) {
-      renderer.drawFormedText(font, px, py, text, true, style);
+      renderer.drawFormedText(font, px, py, text, true, style, renderer.letterSpacingFP(font, spacing));
     } else {
-      renderer.drawFormedTextScaled(font, px, py, text, true, style, scale);
+      renderer.drawFormedTextScaled(font, px, py, text, true, style, scale, renderer.letterSpacingFP(font, spacing));
     }
   };
   // How far a piece of text, or a shaped word's run, runs along the line at `scale`.
   auto runWidth = [&renderer, vertical, marks](const int font, const char* text, const EpdFontFamily::Style style,
                                                const TextScale scale, const bool combined = false,
-                                               const GlyphRun* glyphs = nullptr) {
+                                               const GlyphRun* glyphs = nullptr, const int8_t spacing = 0) {
     if (glyphs != nullptr) return renderer.glyphRunWidth(font, *glyphs, scale);
     if (vertical && combined) return columnEm(renderer, font, style, scale);
     if (vertical) return verticalTextAdvance(renderer, font, text, style, scale, marks);
-    return scale.isOne() ? renderer.getTextWidth(font, text, style)
-                         : renderer.getTextWidthScaled(font, text, style, scale);
+    return horizontalWidth(renderer, font, text, style, scale, spacing);
   };
   // Whether any word is shaped: a line without glyph forms (every Latin, CJK and Hebrew line) looks none up.
   const bool glyphLine = bidiBytes_ != 0 && (bidiRegion()[0] & kBidiGlyphForms) != 0;
@@ -968,13 +989,13 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
     }
     const GlyphRun glyphs = glyphLine ? glyphForm(i) : GlyphRun{};
     const GlyphRun* const run = glyphs.count != 0 ? &glyphs : nullptr;
-    drawRun(font, wordX, wordY, word, currentStyle, scale, combined, run);
+    drawRun(font, wordX, wordY, word, currentStyle, scale, combined, run, letterSpacing);
 
     const bool hasDecoration =
         !scanning && (currentStyle & (EpdFontFamily::UNDERLINE | EpdFontFamily::STRIKETHROUGH)) != 0;
     int lineWidth = 0;
     if (guideDots || hasDecoration) {
-      lineWidth = runWidth(font, word, currentStyle, scale, combined, run);
+      lineWidth = runWidth(font, word, currentStyle, scale, combined, run, letterSpacing);
     }
 
     if (guideDots) {
@@ -997,8 +1018,14 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
     if (hasDecoration) {
       if ((currentStyle & EpdFontFamily::UNDERLINE) != 0) {
         // Vertical: the side line lies on the over side of the column, off the em box's edge.
-        const int underlineY = vertical ? columnOverEdge(baseline, blockEm) - 2 : baseline + 3;
-        renderer.drawLine(wordX, underlineY, wordX + lineWidth, underlineY, 2, true);
+        // Horizontal SUP/SUB: follow the shifted glyph baseline (like strikethrough below) so
+        // superscript underlines do not float at the main baseline and subscript underlines do not
+        // cut across the lowered glyph.
+        const bool shifted = (currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0;
+        const int underlineY =
+            vertical ? columnOverEdge(baseline, blockEm) - 2 : (shifted ? wordY + ascender + 2 : baseline + 3);
+        const int thickness = (!vertical && shifted && scale.raw() < TextScale::percent(75).raw()) ? 1 : 2;
+        renderer.drawLine(wordX, underlineY, wordX + lineWidth, underlineY, thickness, true);
       }
 
       if ((currentStyle & EpdFontFamily::STRIKETHROUGH) != 0) {
@@ -1104,6 +1131,8 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
       }
       const unsigned char* p = reinterpret_cast<const unsigned char*>(wordText(w));
       int rawBefore = 0;  // the word's advance so far, unscaled: rounded once per character like the ruby
+      letter_spacing::Walk spacing(renderer.letterSpacingFP(font, letterSpacing));
+      int32_t spacedFP = 0;  // and the space between its letters
       while (*p != 0) {
         const unsigned char* start = p;
         const uint32_t cp = utf8NextCodepoint(&p);
@@ -1113,8 +1142,10 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
         buf[len] = '\0';
         const int raw = vertical ? verticalTextAdvance(renderer, font, buf, style, TextScale(), marks)
                                  : renderer.getTextAdvanceX(font, buf, style);
+        spacedFP += spacing.before(cp);
         if (TextEmphasis::takesMark(cp)) {
-          const int charX = wordX + (wordScl.isOne() ? rawBefore : wordScl.apply(rawBefore));
+          const int before = rawBefore + (spacedFP != 0 ? renderer.snapSpaceAdvance(font, spacedFP) : 0);
+          const int charX = wordX + (wordScl.isOne() ? before : wordScl.apply(before));
           const int advance = wordScl.isOne() ? raw : wordScl.apply(raw);
           if (drawGlyph) {
             drawRun(font, charX + (advance - markWidth) / 2, markY, markText, EpdFontFamily::REGULAR, markScale);
@@ -1186,6 +1217,7 @@ bool TextBlock::serialize(serialization::BufferedFileWriter& out) const {
   out.writePod(renderStyle.alignment);
   out.writePod(renderStyle.fontSizeMultiplier.raw());
   out.writePod(renderStyle.headingFontId);
+  out.writePod(renderStyle.letterSpacing);
 
   return true;
 }
@@ -1306,6 +1338,7 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(serialization::BufferedFileRea
   in.readPod(multiplierRaw);
   renderStyle.fontSizeMultiplier = TextScale::fromRaw(multiplierRaw);
   in.readPod(renderStyle.headingFontId);
+  in.readPod(renderStyle.letterSpacing);
 
   return block;
 }

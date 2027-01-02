@@ -15,6 +15,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -51,7 +52,7 @@ std::string wordsOn(const Page& page) {
 }  // namespace
 
 TEST(BookSearchPage, EveryHitIsOnThePageItsOffsetNames) {
-  const fs::path work = fs::temp_directory_path() / "book_search_page";
+  const fs::path work = hostTempDir() / "book_search_page";
   fs::remove_all(work);
   fs::create_directories(work);
   std::string body;

@@ -5,7 +5,6 @@
 // growth: the pending row's cell list, a laid-out row's cell list, the fragment's row list and the fragment's
 // allocation.
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -21,6 +20,7 @@
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -62,8 +62,7 @@ std::string body() {
 }
 
 fs::path freshWorkDir(const std::string& tag) {
-  const auto dir =
-      fs::temp_directory_path() / ("table_cell_text_heap_" + std::to_string(static_cast<long>(getpid()))) / tag;
+  const auto dir = hostTempDir() / "table_cell_text_heap" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir;

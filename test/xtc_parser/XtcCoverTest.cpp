@@ -12,6 +12,7 @@
 #include "HalStorage.h"
 #include "Xtc.h"
 #include "XtcTestBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -23,9 +24,9 @@ constexpr uint16_t kPageHeight = 240;
 class XtcCoverTest : public ::testing::TestWithParam<uint32_t> {
  protected:
   void SetUp() override {
-    work = fs::temp_directory_path() / ("xtc_cover_" + std::to_string(GetParam()) + "_" +
-                                        std::to_string(::testing::UnitTest::GetInstance()->random_seed()) +
-                                        ::testing::UnitTest::GetInstance()->current_test_info()->name()[0]);
+    work = hostTempDir() / ("xtc_cover_" + std::to_string(GetParam()) + "_" +
+                            std::to_string(::testing::UnitTest::GetInstance()->random_seed()) +
+                            ::testing::UnitTest::GetInstance()->current_test_info()->name()[0]);
     fs::remove_all(work);
     fs::create_directories(work / "cache");
     const std::string name = (work.filename() / "book.xtc").string();
@@ -97,6 +98,27 @@ TEST_P(XtcCoverTest, AThumbnailTheCardHasNoRoomForIsNotReportedAsMade) {
   EXPECT_FALSE(book->generateThumbBmp(60, 100));
   HalFile::failWritesFrom = -1;
   EXPECT_FALSE(fs::exists(book->getThumbBmpPath(60, 100)));
+}
+
+TEST_P(XtcCoverTest, OverwrittenXtcInvalidatesStaleCoverAndThumbnails) {
+  std::string oldCover;
+  {
+    const auto book = open();
+    ASSERT_TRUE(book->generateCoverBmp());
+    ASSERT_TRUE(book->generateThumbBmp(60, 100));
+    ASSERT_TRUE(book->coverBmpReady());
+    oldCover = bytesOf(book->getCoverBmpPath());
+  }
+
+  // Overwrite the .xtc at the same path with different page dimensions (different content).
+  const std::string name = (work.filename() / "book.xtc").string();
+  xtc_test::writeBook(name, xtc::XTC_MAGIC, GetParam(), kPageWidth + 16, kPageHeight + 16);
+
+  const auto reloaded = open();
+  EXPECT_FALSE(reloaded->coverBmpReady()) << "stale cover must be cleared when .xtc content changes";
+  EXPECT_FALSE(fs::exists(reloaded->getThumbBmpPath(60, 100))) << "stale thumb must be cleared on content change";
+  ASSERT_TRUE(reloaded->generateCoverBmp());
+  EXPECT_NE(bytesOf(reloaded->getCoverBmpPath()), oldCover);
 }
 
 INSTANTIATE_TEST_SUITE_P(Depths, XtcCoverTest, ::testing::Values(xtc::XTG_MAGIC, xtc::XTH_MAGIC));

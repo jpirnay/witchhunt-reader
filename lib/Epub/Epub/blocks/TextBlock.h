@@ -110,6 +110,8 @@ struct RenderStyle {
   TextScale fontSizeMultiplier;
   int32_t headingFontId = 0;  // 0 = body font scaled by fontSizeMultiplier
   CssTextAlign alignment = CssTextAlign::Justify;
+  // The Character Spacing the line was laid out with, in hundredths of an em (TextSpacing::letterHundredths).
+  int8_t letterSpacing = 0;
 };
 
 // Soft hyphen byte pattern used throughout EPUBs (UTF-8 for U+00AD). Layout measures widths
@@ -164,9 +166,10 @@ class TextBlock final : public Block {
   RenderStyle renderStyle;
   uint16_t numWords = 0;
   uint16_t textBytes = 0;  // total size of the text region, including one NUL per word
-  bool sizesPresent = false;
-  bool isValid = true;
-  uint8_t wordFontCount = 0;  // the line's word fonts (see WordFont); 0 on a line in the block's font alone
+  bool sizesPresent : 1 = false;
+  bool isValid : 1 = true;
+  bool stretchAbove_ : 1 = false;  // see setStretchAbove
+  uint8_t wordFontCount = 0;       // the line's word fonts (see WordFont); 0 on a line in the block's font alone
   // Eight bits in the struct's pad byte: a line of a vertical-rl page (see setVertical), how its marks are set down
   // the column (two bits, setColumnMarks), whether it has a Ruby or Emphasis record (it reserves the band above its
   // base), whether the arena is ours to free (see arena), whether the object itself was built in a build arena (make,
@@ -383,8 +386,14 @@ class TextBlock final : public Block {
   // C3 (12 B: its vtable pointer, x and y, and this line's pointer). Only PageLine::make sets it.
   void setHolderInArena() { holderInArena_ = true; }
   bool holderInArena() const { return holderInArena_; }
+  // Page Fill may add space above this line (ChapterHtmlSlimParser::fillPage). Only while its page is laid out: it is
+  // not in the section file.
+  void setStretchAbove() { stretchAbove_ = true; }
+  bool stretchAbove() const { return stretchAbove_; }
 
   const RenderStyle& getRenderStyle() const { return renderStyle; }
+  // The space between the line's letters, which its words were measured with (RenderStyle::letterSpacing).
+  void setLetterSpacing(const int8_t hundredths) { renderStyle.letterSpacing = hundredths; }
   bool isEmpty() override { return numWords == 0; }
   bool valid() const { return isValid; }
   // An invalid block that more memory would have made.
@@ -460,6 +469,8 @@ class TextBlock final : public Block {
   // vertical advance scales with this so an enlarged inline word doesn't collide
   // with the next line.
   uint8_t maxSizePct() const;
+  // The same of the line `range` is made into, before it is: the page must have room for the line it gets.
+  static uint8_t maxSizePctOf(const WordRange& range);
 
   uint16_t annotationCount() const;
   Annotation annotation(uint16_t i) const;
@@ -474,6 +485,10 @@ class TextBlock final : public Block {
   // How far below the band the line's baseline sits: the ascender of its tallest word size, which render() draws every
   // word's baseline at. From what a layout knows before the line exists, as annotationBandFor is.
   static int lineAscenderFor(const GfxRenderer& renderer, int effFontId, TextScale blockScale, uint8_t maxSizePct);
+  // The width of a word of a horizontal line at `scale`, drawn with this space between its letters
+  // (RenderStyle::letterSpacing): what the pen walks where there is some, the text's width where there is none.
+  static int horizontalWidth(const GfxRenderer& renderer, int font, const char* text, EpdFontFamily::Style style,
+                             TextScale scale, int8_t letterSpacing);
   // How far down from the line's top its text reaches: its tallest word's full line height, under the band. More than
   // the line's advance under a tight spacing.
   int textHeight(const GfxRenderer& renderer, int fontId) const;
@@ -500,6 +515,7 @@ class TextBlock final : public Block {
     int fontId = 0;
     EpdFontFamily::Style style = EpdFontFamily::REGULAR;
     TextScale scale;
+    int8_t letterSpacing = 0;  // hundredths of an em (GfxRenderer::letterSpacingFP)
   };
   WordBox wordBox(const GfxRenderer& renderer, uint16_t i, int fontId, int x, int y) const;
 

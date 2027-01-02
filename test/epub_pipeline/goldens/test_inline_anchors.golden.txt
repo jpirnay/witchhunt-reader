@@ -1057,44 +1057,44 @@ SPINE 0 href=OEBPS/chapter0.xhtml pages=4 truncated=0 cssFallback=0
    W x=344 s=0 z=100 t=w967
    W x=386 s=0 z=100 t=w968
    W x=422 s=0 z=100 t=w969
-  LINE y=528 x=0 align=0 mult=1.000 hfid=0 words=12
+  LINE y=528 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=w970
-   W x=43 s=0 z=100 t=w971
-   W x=80 s=0 z=100 t=w972
-   W x=118 s=0 z=100 t=w973
-   W x=157 s=0 z=100 t=w974
-   W x=197 s=0 z=100 t=w975
-   W x=238 s=0 z=100 t=w976
-   W x=280 s=0 z=100 t=w977
-   W x=323 s=0 z=100 t=w978
-   W x=360 s=0 z=100 t=w979
-   W x=398 s=0 z=100 t=w980
-   W x=435 s=0 z=100 t=w981
+   W x=46 s=0 z=100 t=w971
+   W x=86 s=0 z=100 t=w972
+   W x=127 s=0 z=100 t=w973
+   W x=169 s=0 z=100 t=w974
+   W x=212 s=0 z=100 t=w975
+   W x=256 s=0 z=100 t=w976
+   W x=301 s=0 z=100 t=w977
+   W x=347 s=0 z=100 t=w978
+   W x=387 s=0 z=100 t=w979
+   W x=428 s=0 z=100 t=w980
   LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=13
-   W x=0 s=0 z=100 t=w982
-   W x=34 s=0 z=100 t=w983
-   W x=69 s=0 z=100 t=w984
-   W x=105 s=0 z=100 t=w985
-   W x=142 s=0 z=100 t=w986
-   W x=180 s=0 z=100 t=w987
-   W x=219 s=0 z=100 t=w988
-   W x=252 s=0 z=100 t=w989
-   W x=286 s=0 z=100 t=w990
-   W x=326 s=0 z=100 t=w991
-   W x=360 s=0 z=100 t=w992
-   W x=395 s=0 z=100 t=w993
-   W x=431 s=0 z=100 t=w994
-  LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=10
-   W x=0 s=0 z=100 t=w995
-   W x=40 s=0 z=100 t=w996
-   W x=81 s=0 z=100 t=w997
-   W x=123 s=0 z=100 t=w998
-   W x=159 s=0 z=100 t=w999
-   W x=196 s=0 z=100 t=w1000
-   W x=254 s=0 z=100 t=w1001
-   W x=306 s=0 z=100 t=w1002
-   W x=359 s=0 z=100 t=w1003
-   W x=413 s=0 z=100 t=w1004
+   W x=0 s=0 z=100 t=w981
+   W x=33 s=0 z=100 t=w982
+   W x=67 s=0 z=100 t=w983
+   W x=102 s=0 z=100 t=w984
+   W x=138 s=0 z=100 t=w985
+   W x=175 s=0 z=100 t=w986
+   W x=213 s=0 z=100 t=w987
+   W x=252 s=0 z=100 t=w988
+   W x=285 s=0 z=100 t=w989
+   W x=319 s=0 z=100 t=w990
+   W x=359 s=0 z=100 t=w991
+   W x=393 s=0 z=100 t=w992
+   W x=428 s=0 z=100 t=w993
+  LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=11
+   W x=0 s=0 z=100 t=w994
+   W x=35 s=0 z=100 t=w995
+   W x=71 s=0 z=100 t=w996
+   W x=108 s=0 z=100 t=w997
+   W x=146 s=0 z=100 t=w998
+   W x=178 s=0 z=100 t=w999
+   W x=211 s=0 z=100 t=w1000
+   W x=265 s=0 z=100 t=w1001
+   W x=313 s=0 z=100 t=w1002
+   W x=362 s=0 z=100 t=w1003
+   W x=412 s=0 z=100 t=w1004
   LINE y=600 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=w1005
    W x=56 s=0 z=100 t=w1006

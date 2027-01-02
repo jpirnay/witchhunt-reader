@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include "test/shims/HostTempDir.h"
+
 namespace fs = std::filesystem;
 
 namespace {
@@ -54,7 +56,7 @@ class LibraryBuilderTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    card_ = (fs::temp_directory_path() / ("library_builder_" + std::string(info->name()))).generic_string();
+    card_ = (hostTempDir() / ("library_builder_" + std::string(info->name()))).generic_string();
     fs::remove_all(card_);
     fs::create_directories(card_);
   }
@@ -474,6 +476,21 @@ TEST_F(LibraryBuilderTest, PhasesThatNeedTheFramebufferWaitForIt) {
   ASSERT_EQ(builder.phase(), LibraryBuilder::Phase::Join);
   EXPECT_TRUE(builder.needsArena());
   EXPECT_EQ(builder.step(nullptr), LibraryBuilder::Phase::Join) << "no framebuffer, no progress";
+}
+
+TEST_F(LibraryBuilderTest, MacOsMetadataIsNeverIndexedEvenWithShowHiddenOn) {
+  file("Books/Mort.epub");
+  file("Books/._Mort.epub");
+  file(".Trashes/Deleted.epub");
+  file(".hidden/Secret.epub");
+
+  LibraryBuilder::Config c = config();
+  c.showHidden = true;
+  ASSERT_EQ(build(std::move(c)), LibraryBuilder::Phase::Done);
+
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(indexPath()));
+  EXPECT_EQ(index.header().bookCount, 2u) << "Mort.epub and .hidden/Secret.epub only; no ._* or .Trashes";
 }
 
 }  // namespace

@@ -17,21 +17,20 @@ class Page;
 struct OfferedProfile;
 
 // The reader bars: a top bar (back out of the book, its title, the page's star, the reading light where the board has
-// one) and a tab bar
-// (Navigation, Progress, Layout, Orientation, More, an icon each) painted over the page the reader left on the panel,
-// which stays readable between them. Opened by Confirm, a tap in the middle of the page, or a tap on the status bar
-// (EpubReaderActivity::openReaderBars).
+// one) and a tab bar (Navigation, Progress, Text, Layout, Orientation, More, an icon each) painted over the page the
+// reader left on the panel, which stays readable between them. Opened by Confirm, a tap in the middle of the page, or a
+// tap on the status bar (EpubReaderActivity::openReaderBars).
 //
 // More hands back to the reader, which opens its full menu: every reader feature stays one step past More. The other
 // tabs open in place, above the tab bar. Navigation: the chapter list, the starred pages, a printed page where the
 // book has them, the book's search, and leaving the book, each handed back to the reader. Progress: where the book and
 // the chapter stand, the time spent in the book, previous chapter / Go to % / next chapter, and KOReader sync's pull
 // and push where it is set up. Orientation: the four ways to hold the device, the current one marked, and on a board
-// with an IMU the Auto-Rotate switch, which flips in place and takes effect as the bars close. Layout opens the
-// layout sheet there (ReaderLayoutSheet): the font, size, line spacing, margin, darkness, paragraph spacing, alignment,
-// hyphenation and the book's style, and what they apply to (LayoutScope): this book, all books or its reading profile.
-// The reader, running under the bars, lays the page out again at each change; on the C3s a new font waits for them to
-// close (`fontWaits`, below).
+// with an IMU the Auto-Rotate switch, which flips in place and takes effect as the bars close. Text and Layout open a
+// part each of the Layout sheet there (ReaderLayoutSheet). Text: the font, size, line spacing, weight and darkness.
+// Layout: margin, paragraph spacing, alignment, hyphenation and the book's style. Both: what they apply to
+// (LayoutScope), this book, all books or its reading profile. The reader, running under the bars, lays the page out
+// again at each change; on the C3s a new font waits for them to close (`fontWaits`, below).
 //
 // The bars draw over the page and keep no copy of it: a C3 has no 48 KB to spare for one. Back, a tap on the page, and
 // a panel closing (its tab again, or Back while it is open) close them, and the reader draws the page afresh. Another
@@ -55,7 +54,7 @@ class ReaderBarsController final : private UiAppHost {
     std::string bookValue;
     std::string chapterValue;
     std::string timeValue;
-    // The Layout tab: the scope it opens in; the values the book is read with, the global ones and, where a reading
+    // The Layout sheet: the scope it opens in; the values the book is read with, the global ones and, where a reading
     // profile is in effect, those the book has with that one and none of its own; and the sizes the book's font offers.
     LayoutScope scope = LayoutScope::AllBooks;
     ReaderLayoutValues bookValues;
@@ -76,7 +75,7 @@ class ReaderBarsController final : private UiAppHost {
     bool hasLight = false;
   };
 
-  // What one input pass asks of the host: nothing, a redraw, the Layout tab's values applied, enterNextScope() once
+  // What one input pass asks of the host: nothing, a redraw, the Layout sheet's values applied, enterNextScope() once
   // what was pressed before is applied, or the bars gone, result() saying what the reader does next.
   enum class Event : uint8_t { None, Redraw, LayoutChanged, ScopePressed, Closed };
 
@@ -90,7 +89,7 @@ class ReaderBarsController final : private UiAppHost {
   void begin(bool touch, bool fontWaits, const BookReaderOverrides& own);
   void end();
   Event loop(MappedInputManager& mappedInput);
-  // After Event::ScopePressed: the Layout tab goes on to the next scope, and shows its values. What that asks for. A
+  // After Event::ScopePressed: the Layout sheet goes on to the next scope, and shows its values. What that asks for. A
   // change that is not applied yet goes in before it where appliesBeforeNextScope() says so.
   Event enterNextScope();
   bool appliesBeforeNextScope() const { return layout.appliesBeforeNextScope(info.hasProfile); }
@@ -105,23 +104,23 @@ class ReaderBarsController final : private UiAppHost {
   // Shown as done, but the reader's to do when the bars close, or when they are taken down open.
   bool starOwed() const { return starToggled; }
   bool autoRotateOwed() const { return autoRotateToggled; }
-  // The Layout tab has a change that waits for the bars to close: a font (TabState::owedAtClose()).
+  // The Layout sheet has a change that waits for the bars to close: a font (TabState::owedAtClose()).
   bool layoutOwedAtClose() const { return layout.owedAtClose(); }
-  // The change to lay the book out with now. The Layout tab's, but for a font that waits for the bars to close:
-  // the book keeps the one it is laid out in.
+  // The change to lay the book out with now. The Layout sheet's, but for a font that waits for the bars to
+  // close: the book keeps the one it is laid out in.
   ReaderLayoutChange liveLayoutChange() const { return layout.live(); }
   // What goes with it to storesFor() (TabState::fontAtEntry()).
   std::optional<ScopeFont>* fontAtEntry() { return layout.fontAtEntry(); }
-  // The tab as it is, its change with a font that waits among it.
+  // The sheet as it is, its change with a font that waits among it.
   const ReaderLayout::TabState& layoutTab() const { return layout; }
-  // The Layout tab is the open panel. Loop task.
-  bool layoutOpen() const { return panel == Panel::Layout; }
+  // The Layout sheet is the open panel, either part of it. Loop task.
+  bool layoutOpen() const { return ReaderBarsLayout::isSheet(panel); }
   // After liveLayoutChange() was applied: the font the book is drawn in now (ReaderLayoutValues::font) and the sizes it
   // offers, and the values of the other scopes. Not `stored`, a profile that could not be written: the tab goes back to
   // the profile's values.
   void resync(uint16_t bookFont, const ReaderSizeList& sizes, const ReaderLayoutValues& global,
               const ReaderLayoutValues& profile, bool stored);
-  // For the serial CMD:STATE: where the keys' cursor is, the open panel, the page's star, the Layout tab's values.
+  // For the serial CMD:STATE: where the keys' cursor is, the open panel, the page's star, the Layout sheet's values.
   void appendDebugState(std::string& out) const;
 
  private:
@@ -142,7 +141,7 @@ class ReaderBarsController final : private UiAppHost {
   Tab focusedTab = Tab::Navigation;
   // The Navigation or Orientation list's row under the cursor while focus is List.
   uint8_t listFocus = 0;
-  // The Layout tab's values as the reader is changing them, and the target its cursor is on while focus is Layout.
+  // The Layout sheet's values as the reader is changing them, and the target its cursor is on while focus is Layout.
   ReaderLayout::TabState layout{};
   int16_t layoutFocus = 0;
   // The bars are folded to this row of the Layout sheet (ReaderBarsLayout::Model::foldedRow), and cover this much of

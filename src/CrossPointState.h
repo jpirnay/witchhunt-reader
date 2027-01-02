@@ -97,10 +97,13 @@ struct KOReaderSyncSessionState {
   uint16_t resultListItemIndex = 0;
   bool resultHasListItemIndex = false;
   // The remote position as a visible-text offset in resultSpineIndex (only for a KOReader text
-  // point matched to the codepoint), which EpubReaderActivity turns into the exact page via
+  // point matched to the codepoint, or the element it names), which EpubReaderActivity turns into the exact page via
   // Section::getPageForVisibleTextOffset. Preferred over both LUT indices above.
   uint32_t resultVisibleOffset = 0;
   bool resultHasVisibleOffset = false;
+  // The id in resultSpineIndex that a link followed in KOReader leads to; empty for any other record. Before all
+  // others.
+  std::string resultAnchor;
   // The remote position as a share of resultSpineIndex, in a ProgressPpb's billionths: where a record names no text.
   uint32_t resultSpineShare = 0;
   bool resultHasSpineShare = false;
@@ -134,6 +137,7 @@ struct KOReaderSyncSessionState {
     resultHasListItemIndex = false;
     resultVisibleOffset = 0;
     resultHasVisibleOffset = false;
+    resultAnchor.clear();
     resultSpineShare = 0;
     resultHasSpineShare = false;
   }

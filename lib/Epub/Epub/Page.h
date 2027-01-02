@@ -189,6 +189,7 @@ class PageBox final : public PageElement {
   static std::unique_ptr<PageBox> deserialize(serialization::BufferedFileReader& in);
   uint16_t getWidth() const { return width; }
   uint16_t getHeight() const { return height; }
+  void setHeight(const uint16_t newHeight) { height = newHeight; }
   const Edge& getEdge(const CssBox::Side side) const { return edges[side]; }
   bool isShaded() const { return shaded; }
 
@@ -410,6 +411,12 @@ class Page {
       if (el->getTag() == TAG_PageImage) return true;
       return el->getTag() == TAG_PageTable && static_cast<const PageTableFragment&>(*el).hasImages();
     });
+  }
+  // The ones renderImagesFromGrayscaleCache() draws. One in a table's cell has no gray there: its table draws it in
+  // black and white.
+  bool hasImagesOutsideTables() const {
+    return std::any_of(elements.begin(), elements.end(),
+                       [](const std::unique_ptr<PageElement>& el) { return el->getTag() == TAG_PageImage; });
   }
 
   // Returns true if any image on this page would require a decoder allocation —

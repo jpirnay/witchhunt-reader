@@ -1,6 +1,7 @@
 add_executable(WordSizeLayoutTest
   WordSizeLayoutTest.cpp
   WordFontSlotTest.cpp
+  LineLayoutTest.cpp
   BackupFontTest.cpp
   InlineObjectLayoutTest.cpp
   ShapedLayoutTest.cpp
@@ -50,6 +51,8 @@ target_include_directories(WordSizeLayoutTest PRIVATE
 target_compile_definitions(WordSizeLayoutTest PRIVATE
   SHAPING_FIXTURE_DIR="${REPO_ROOT}/test/complex_shaper/data"
   TTF_FIXTURE_DIR="${REPO_ROOT}/test/fixtures/fonts"
+  HYPHENATION_PACK_DIR="${REPO_ROOT}/assets/sd-fonts"
+  SD_FONT_DIR="${REPO_ROOT}/assets/sd-fonts"  # the Arabic families as they ship
 )
 
 target_link_libraries(WordSizeLayoutTest PRIVATE

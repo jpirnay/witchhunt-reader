@@ -230,8 +230,10 @@ Per face, size, synthetic-bold state and script (`StemFitReferences`, 16 bytes; 
   (`stemFitLines()`);
 - `stdWidth[A]`: the width of the strongest stem of 'o' on each axis, or 0. 'o' is loaded as the style draws it,
   emboldened when the style is (`Rasterizer::measureStemFit()`);
-- the x-height row: `(top of 'o' + 40) & ~63` when 'o' tops out within a pixel of the OS/2 x-height, else the
-  line's own row. FreeType decides the row from the round letters' overshoot (`af_latin_metrics_scale_dim`).
+- the x-height row: `(top of 'o' + 40) & ~63` when 'o' tops out within a pixel of the OS/2 x-height and that row is
+  at most `kBlueReach` from it, else the line's own row. Without the second condition (until `kStemFitVersion` 3)
+  the flat letters could not follow 'o' to its row, and 'x' stood a pixel lower than 'o'. That was so at 61 of 1,504
+  combinations of a font and a size from 8 to 23 pt, Literata Regular at 17 pt and Lora from 19 pt among them. FreeType decides the row from the round letters' overshoot (`af_latin_metrics_scale_dim`).
   From the flat OS/2 height, Merriweather at 14 pt puts every x-height top on row 16, where FreeType and unhinted
   text reach 17.
 
@@ -533,8 +535,8 @@ None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md
     µs for Latin at 12 pt.
   - A CFF change timed on the C3 needs the same layout on both sides, or a padded control like this one.
 - RAM:
-  - the tables take 1,840 bytes in the scratch block's cell pool, between `load()` and `rasterize()`, which no
-    other step uses then (`static_assert` in `setPlan()`), and nothing per point;
+  - the tables take 1,840 bytes at the start of the scratch block's work region, between `load()` and `rasterize()`,
+    which no other step uses then (`static_assert` in `setPlan()`), and nothing per point;
   - `TtfFontSet::fits_` holds 192 bytes;
   - the plan's room is described in 3.2.
 

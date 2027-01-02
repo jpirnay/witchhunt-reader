@@ -288,6 +288,7 @@ CrossPointPosition remotePlaceOf(const KOReaderSyncSessionState& sync) {
   remote.hasListItemIndex = sync.resultHasListItemIndex;
   remote.visibleTextOffset = sync.resultVisibleOffset;
   remote.hasVisibleTextOffset = sync.resultHasVisibleOffset;
+  remote.anchor = sync.resultAnchor;
   if (sync.resultHasSpineShare) remote.spineShare = ProgressPpb(sync.resultSpineShare);
   return remote;
 }
@@ -342,10 +343,11 @@ void EpubReaderActivity::applyPendingSyncSession(const bool savedPlace) {
       // leaves it unscaled -- the LUT lookup is the precise path, the record's share comes next.
       restoreTarget.cachedPageCount =
           restoreSpineIndex == sync.spineIndex ? EpubProgressRecord::pagesCounted(sync.totalPagesInSpine) : 0;
-      LOG_DBG("ERS", "Applied synced remote position: spine=%d page=%d li[%u]=%d p[%u]=%d offset=%u/%d share=%u/%d",
+      LOG_DBG("ERS",
+              "Applied synced remote position: spine=%d page=%d li[%u]=%d p[%u]=%d offset=%u/%d id='%s' share=%u/%d",
               restoreSpineIndex, sync.resultPage, sync.resultListItemIndex, sync.resultHasListItemIndex,
               sync.resultParagraphIndex, sync.resultHasParagraphIndex, sync.resultVisibleOffset,
-              sync.resultHasVisibleOffset, sync.resultSpineShare, sync.resultHasSpineShare);
+              sync.resultHasVisibleOffset, sync.resultAnchor.c_str(), sync.resultSpineShare, sync.resultHasSpineShare);
     }
   } else {
     LOG_DBG("ERS", "Restored local pre-sync position: spine=%d page=%d/%d", before.spineIndex, before.page,

@@ -19,12 +19,9 @@ add_executable(TimezoneTest
 
 # The consistency group builds the timezone SettingInfo row, which reaches CrossPointSettings.h
 # and I18n.h -- the same stub/shim set SettingsGroupingTest uses.
-add_dependencies(TimezoneTest i18n_generated)
-
 target_include_directories(TimezoneTest PRIVATE
   ${REPO_ROOT}/src
   ${REPO_ROOT}/lib/I18n
-  ${I18N_GENERATED_DIR}
   ${REPO_ROOT}/lib
   # I18n.h stub, and the stdio-backed HalStorage CrossPointSettings.h pulls in. These must
   # precede lib/hal: the real HalStorage.h there wants SdFat, which the host toolchain has no

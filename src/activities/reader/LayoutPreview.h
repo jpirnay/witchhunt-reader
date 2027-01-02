@@ -12,7 +12,7 @@
 #include "ReaderLayoutControls.h"
 #include "ReaderLayoutValues.h"
 
-// The page on the reader's screen laid out again, alone, for a change on the Layout tab
+// The page on the reader's screen laid out again, alone, for a change on the Layout sheet
 // (docs/design/layout-preview.md).
 //
 // A change shows on the page the reader has open: that one page is laid out from its place in the chapter, and the

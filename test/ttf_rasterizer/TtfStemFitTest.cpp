@@ -49,7 +49,7 @@ StemFitReferences measure(Rasterizer& rasterizer, FontBytes& bytes, const Face& 
                           const FitScript script = FitScript::Default) {
   if (script != FitScript::Default) {
     StemFitReferences references;
-    EXPECT_EQ(Status::Ok, rasterizer.measureScript(bytes, face, ppem, false, script, &references));
+    EXPECT_EQ(Status::Ok, rasterizer.measureScript(bytes, face, ppem, Strength{}, script, &references));
     return references;
   }
   StemFitReferences references = stemFitLines(face, ppem);
@@ -73,7 +73,7 @@ TEST_P(StemFitGolden, FitsEveryGlyphAsTheReference) {
   ASSERT_EQ(c.glyphs, face.numGlyphs);
   const uint32_t ppem = ppemFromPoints(c.points);
   Rasterizer rasterizer;
-  ScratchPlan plan = planScratch(face, ppem, kPoolBytesFlash);
+  ScratchPlan plan = planScratch(face, ppem);
   plan.outputBytes = kMaxOutputBytes;
   ASSERT_TRUE(rasterizer.allocate(plan));
 
@@ -165,7 +165,7 @@ class StemFitRules : public ::testing::Test {
   // Loads 'I' at `ppem` and fits it; its outline's x and y extents, 26.6.
   void fitBar(const uint32_t ppem, const bool fitX, int32_t* xMin, int32_t* xMax, int32_t* yMax) {
     Rasterizer rasterizer;
-    ASSERT_TRUE(rasterizer.allocate(planScratch(face_, ppem, kPoolBytesFlash)));
+    ASSERT_TRUE(rasterizer.allocate(planScratch(face_, ppem)));
     const StemFitReferences references = stemFitLines(face_, ppem);
     EpdGlyph metrics{};
     ASSERT_EQ(Status::Ok, rasterizer.load(bytes_, face_, 1, ppem, &metrics));
@@ -207,6 +207,47 @@ TEST_F(StemFitRules, PutsAStemOnTheGridWithItsFractionAboveIt) {
   EXPECT_EQ(12 * 64, yMax);
 }
 
+TEST(StemFitRow, TheRoundLettersRowIsTakenOnlyWhereTheFlatOnesReachIt) {
+  Font font;
+  font.glyphs.resize(3);
+  font.glyphs[0].contours = {rect(0, 0, 64, 64)};
+  std::vector<Point> flat = rect(100, 0, 400, 500);
+  std::reverse(flat.begin(), flat.end());
+  font.glyphs[1].contours = {flat};  // 'x', as high as the line
+  std::vector<Point> round = rect(100, 0, 400, 520);
+  std::reverse(round.begin(), round.end());
+  font.glyphs[2].contours = {round};  // 'o', 0.02 em higher
+  font.cmap = {{'o', 2}, {'x', 1}};
+  font.os2 = true;
+  font.os2Version = 2;
+  font.os2Bytes = 96;
+  font.xHeight = 500;
+  const Bytes data = buildFont(font);
+  FontBytes bytes(data.data(), static_cast<uint32_t>(data.size()));
+  Face face;
+  ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
+  struct {
+    uint32_t ppem;
+    int32_t row;
+  } const sizes[] = {
+      {40 * 64, 21},  // the line at 1280, 'o' at 1331: row 21 (1344), 64 up, which 'x' just reaches
+      {2528, 20},     // at 1264 and 1315: row 21 is 80 up, so both take the line's own, 20
+  };
+  for (const auto& [ppem, row] : sizes) {
+    SCOPED_TRACE(ppem);
+    Rasterizer rasterizer;
+    ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppem)));
+    StemFitReferences references = stemFitLines(face, ppem);
+    EpdGlyph metrics{};
+    ASSERT_EQ(Status::Ok, rasterizer.load(bytes, face, 2, ppem, &metrics));
+    ASSERT_EQ(Status::Ok, rasterizer.measureStemFit(&references));
+    EXPECT_EQ(row * 64, references.xHeightRow);
+    ASSERT_EQ(Status::Ok, rasterizer.load(bytes, face, 1, ppem, &metrics));
+    ASSERT_EQ(Status::Ok, rasterizer.fit(references, true, &metrics));
+    EXPECT_EQ(row, metrics.top);
+  }
+}
+
 TEST_F(StemFitRules, LeavesTheXAxisAloneWhenAsked) {
   int32_t xMin = 0;
   int32_t xMax = 0;
@@ -239,6 +280,8 @@ TEST(StemFitScripts, TakesACodePointsScriptFromItsBlock) {
   EXPECT_EQ(FitScript::Arabic, fitScriptOf(0xFEFF));
   EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0x0900));
   EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0x097F));
+  EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0x1CD0));
+  EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0x1CFF));
   EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0xA8E0));
   EXPECT_EQ(FitScript::Bengali, fitScriptOf(0x0980));
   EXPECT_EQ(FitScript::Bengali, fitScriptOf(0x09FF));
@@ -296,7 +339,7 @@ class StemFitShaped : public ::testing::Test {
     data_ = buildFont(font);
     bytes_ = FontBytes(data_.data(), static_cast<uint32_t>(data_.size()));
     ASSERT_EQ(FaceStatus::Ok, parseFace(bytes_, &face_));
-    ASSERT_TRUE(rasterizer_.allocate(planScratch(face_, kPpem, kPoolBytesFlash)));
+    ASSERT_TRUE(rasterizer_.allocate(planScratch(face_, kPpem)));
   }
 
   // A glyph of one TrueType (clockwise) rectangle.
@@ -328,7 +371,7 @@ class StemFitShaped : public ::testing::Test {
 TEST_F(StemFitShaped, TakesTheTopLineFromTheScriptsCharacters) {
   build({});
   StemFitReferences references;
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Shaped, &references));
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Shaped, &references));
   EXPECT_TRUE(references.fits);
   EXPECT_TRUE(references.marksFollow);
   ASSERT_TRUE(references.hasXHeight);
@@ -340,7 +383,8 @@ TEST_F(StemFitShaped, TakesTheTopLineFromTheScriptsCharacters) {
 TEST_F(StemFitShaped, MovesAMarkAboveTheLineWithIt) {
   build({});
   StemFitReferences references;
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Devanagari, &references));
+  ASSERT_EQ(Status::Ok,
+            rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Devanagari, &references));
   const int32_t shift = references.xHeightRow - references.xHeight;
   ASSERT_EQ(-19, shift);
   // Wholly above the line (glyph 2), and reaching below it by less than the tolerance (glyph 3: 768 against 787, a
@@ -360,7 +404,8 @@ TEST_F(StemFitShaped, MovesAMarkAboveTheLineWithIt) {
 TEST_F(StemFitShaped, FitsAGlyphReachingBelowTheLineAsAnyOther) {
   build({});
   StemFitReferences references;
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Devanagari, &references));
+  ASSERT_EQ(Status::Ok,
+            rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Devanagari, &references));
   StemFitReferences noMarks = references;
   noMarks.marksFollow = false;
   // Glyph 4 starts at 742, 45 below the line.
@@ -378,7 +423,7 @@ TEST_F(StemFitShaped, CountsAShapedScriptWithoutRulesAsOneMore) {
   ASSERT_TRUE(shapedScriptOf(bytes_, face_, &script));
   EXPECT_EQ(FitScript::Default, script);
   StemFitReferences references;
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Unfitted, &references));
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Unfitted, &references));
   EXPECT_FALSE(references.fits);
 }
 
@@ -388,10 +433,11 @@ TEST_F(StemFitShaped, LeavesAFaceOfSeveralShapedScriptsUnfitted) {
   ASSERT_TRUE(shapedScriptOf(bytes_, face_, &script));
   EXPECT_EQ(FitScript::Default, script);
   StemFitReferences references;
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Shaped, &references));
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Shaped, &references));
   EXPECT_FALSE(references.fits);
   // A code point's glyph names its script itself: the Devanagari references are still there.
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Devanagari, &references));
+  ASSERT_EQ(Status::Ok,
+            rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Devanagari, &references));
   EXPECT_TRUE(references.fits);
   EXPECT_TRUE(references.hasXHeight);
 }
@@ -404,7 +450,7 @@ TEST(StemFitBench, TheDeviceBenchExpectsThisOutput) {
   Face face;
   ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
   Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(40), kPoolBytesFlash, true, true, true)));
+  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(40), true, true, true)));
   const uint32_t ppem = ppemFromPoints(14);
   const StemFitReferences references = measure(rasterizer, bytes, face, ppem);
   uint32_t hash = ttf_golden::kSeed;
@@ -431,8 +477,8 @@ TEST(StemFit, PlansRoomForTheMoves) {
   Face face;
   ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
   // At 16 px: the em square, 16 + 2 px a side; fitted, 4 more: 22 x 22 at 2 bits.
-  EXPECT_EQ(glyphDataBytes(18, 18, true), planScratch(face, 16 * 64, kPoolBytesFlash).outputBytes);
-  EXPECT_EQ(glyphDataBytes(22, 22, true), planScratch(face, 16 * 64, kPoolBytesFlash, false, false, true).outputBytes);
+  EXPECT_EQ(glyphDataBytes(18, 18, true), planScratch(face, 16 * 64).outputBytes);
+  EXPECT_EQ(glyphDataBytes(22, 22, true), planScratch(face, 16 * 64, false, false, true).outputBytes);
 }
 
 }  // namespace

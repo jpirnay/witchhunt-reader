@@ -186,6 +186,7 @@ void KOReaderSyncActivity::storeRemoteResult() const {
   sync.resultHasListItemIndex = remotePosition.hasListItemIndex;
   sync.resultVisibleOffset = remotePosition.visibleTextOffset;
   sync.resultHasVisibleOffset = remotePosition.hasVisibleTextOffset;
+  sync.resultAnchor = remotePosition.anchor;
   sync.resultSpineShare = remotePosition.spineShare ? remotePosition.spineShare->ppb() : 0;
   sync.resultHasSpineShare = remotePosition.spineShare.has_value();
 }

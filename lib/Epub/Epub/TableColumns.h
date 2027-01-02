@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "Page.h"
+#include "TextSpacing.h"
 #include "blocks/TextBlock.h"
 #include "css/CssStyle.h"
 
@@ -96,10 +97,11 @@ class TableColumnReader {
   // the table's width; a cell's line is not measured past it. `bold`: the text around the table is. `styles`: null
   // where only the tags are to tell what is bold; the parser then runs without attributes, whose table is as large as
   // the rest of its state. `bionic`: a word that is not bold is set in Bionic Reading's pieces. `cjkLatinGap`: the
-  // language sets a gap between a CJK character and a letter or digit (TypographyProfile).
+  // language sets a gap between a CJK character and a letter or digit (TypographyProfile). `spacing`: the reader's Word
+  // Spacing and Character Spacing.
   TableColumnReader(const GfxRenderer& renderer, int fontId, std::optional<ColumnMarks> marks, uint8_t codePad,
                     uint16_t total, bool bold = false, CellStyles* styles = nullptr, bool bionic = false,
-                    bool cjkLatinGap = false)
+                    bool cjkLatinGap = false, TextSpacing spacing = {})
       : renderer_(renderer),
         fontId_(fontId),
         marks_(marks),
@@ -108,6 +110,8 @@ class TableColumnReader {
         styles_(styles),
         bionic_(bionic),
         cjkLatinGap_(cjkLatinGap),
+        // Down a column the characters keep their cells, as in the layout.
+        spacing_{spacing.wordPercent, marks ? int8_t{0} : spacing.letterHundredths},
         bold_(bold ? 1 : 0) {}
 
   // Whether an element holds bold text by a weight the CSS gives it, which the reader does not see without `styles`.
@@ -115,8 +119,9 @@ class TableColumnReader {
 
   // `styled`: with `styles`.
   static size_t stateBytes(const bool styled = false) { return parserBytes(styled) + sizeof(Kept); }
-  // `state`: the memory, aligned as any object, and the reader's until it is gone. False when it does not start.
-  bool begin(void* state);
+  // `state`: the memory, aligned as any object, and the reader's until it is gone. `broken`: the layout has read past
+  // errors in the chapter's markup (SaxParser::expectErrors()). False when it does not start.
+  bool begin(void* state, bool broken = false);
   // The next bytes of the source, the first at the '<' of the <table>. False when no more are wanted: the table's end,
   // a table inside it (which ends the grid), kMaxBytes, or XHTML that does not parse.
   bool feed(const uint8_t* data, size_t size);
@@ -144,6 +149,10 @@ class TableColumnReader {
   // Measures what word_ holds into wordWidth_ and empties it.
   void measurePiece();
   int advanceOf(const char* text, bool bold) const;
+  // The Character Spacing between a piece that ends in `left` (0: none) and the one that starts with `text`.
+  int seamAfter(uint32_t left, const char* text) const;
+  // The gap between two words that end and start with these characters.
+  int gapBetween(uint32_t left, uint32_t right) const;
   // An element opens or closes, and its text's weight with it.
   void open(const char* name, std::optional<CssFontWeight> weight);
   void close();
@@ -165,6 +174,7 @@ class TableColumnReader {
   CellStyles* const styles_;
   const bool bionic_;
   const bool cjkLatinGap_;
+  const TextSpacing spacing_;
 
   SaxParser parser_;
   uint32_t fed_ = 0;
@@ -192,7 +202,10 @@ class TableColumnReader {
   char word_[48] = {};
   uint8_t wordBytes_ = 0;
   uint32_t wordWidth_ = 0;
-  uint32_t last_ = 0;  // its last character; 0 before the first
+  uint32_t first_ = 0;        // its first character
+  uint32_t last_ = 0;         // its last one; 0 before the first
+  uint32_t beforePiece_ = 0;  // the character before what word_ holds, of the same word; 0: none
+  uint32_t lineLast_ = 0;     // the last character of the line's word before it
   bool dashEnds_ = false;
   bool digit_ = false;  // it has one
   // A character the parser's text buffer cut in two.

@@ -293,6 +293,36 @@ for that reason.
 
 **Next.** Add `PopupShip::Window`, which ships the returned `Rect` through `GfxRenderer::displayWindow()`.
 
+## Short 1-phase UI waveforms (MicroSlate QuickRefresh)
+
+**Ruled out on X4 Classic UC8179 (2027-01-01).** Tested MicroSlate 3.0.6's `QuickRefresh` recipe
+(`Josh-writes/freeink-sdk`, branch `ms-typing`: 1-phase register LUT driving only changing pixels at
+`PLL 0x0F`, unchanged pixels resting, panel rails held with a 10 s idle `powerOffBetweenFrames()`) on an
+Xteink X4 Classic with a UC8179 panel across `UiListActivity`, `SettingsActivity`, `SettingsSubmenuActivity`,
+`FileBrowserActivity`, and `KeyboardEntryActivity`.
+
+Measured `displayBuffer()` (`DISP`) and press-to-quiet `CMD:IDLE` in Settings (identical `DISP` timings in
+FileBrowser):
+
+| Mode | `displayBuffer()` | `CMD:IDLE` |
+| --- | --- | --- |
+| Stock OTP `FAST` | 628–629 ms | 902–903 ms |
+| 32 frames (`PLL 0x0F`) | 338–339 ms | 612–613 ms |
+| 24 frames (`PLL 0x0F`) | 296–297 ms | 572 ms |
+| 16 frames (`PLL 0x0F`) | 255 ms | 522 ms |
+
+`PLL 0x0F` ran at 5.25 ms/frame (~190 Hz) with a ~171 ms full-plane SPI + controller overhead floor.
+However, on glass at 24 frames (~126 ms of white drive against `kRestTextUc8179`'s ~320 ms black-to-white
+return), every solid-black list selection bar left visible grey residue when selection moved off it.
+Thin-glyph typing (MicroSlate's use case) tolerates the shorter white drive better than wide inverted
+selection bars; stretching the white phase back toward ~300 ms erases most of the speedup over stock
+OTP `FAST` and drops temperature compensation.
+
+**Also evaluated and skipped (same review):** YACP `v2.1 RC2`'s "3-pass Magic Flash" runs the existing OEM
+`aa_pre_bw_mid` preconditioning LUT three times in a row (~1.4–1.6 s) on X3 (UC8253) and X4 Pro/Classic
+UC8279 variant `0x68` (AA-off light text only). On X3, Witch Reader's `_half_diff` (~0.7–0.8 s, no black
+flash) is faster, and repeated unidirectional drives shift X3 VCOM (`HalfSettlePlan.h`, `#1180`).
+
 ## X3 and the pre-render heap floor
 
 **Likely resolved: confirm, then delete this item.** On 2026-09-23 Background A (next-page
@@ -586,6 +616,25 @@ not go through the 16-level canvas: `HalDisplay::kMayLendGray8Canvas` is set onl
   already ran a HALF and still showed the area, so the setting is not expected to hide it. Check that on a FAST turn
   with the setting on.
 - If the black-to-white row from gray is the cause, try a gentler drive for flagged gray pixels that end white.
+
+## Picture grays in Dark Mode on the other boards
+
+**Open, looked into 2027-01-01.** On the Picco a book's pictures keep their grays in Dark Mode
+([grayscale-aa-rendering.md](../grayscale-aa-rendering.md#dark-mode-a-pass-of-the-pictures-alone)). The app side asks the
+panel, so another board needs its driver to answer `grayscaleWhileInverted()`, after a look at the panel: the black page
+around the picture must not get brighter while the pass runs. With that answer switched on in a copy of the SDK, the
+simulator showed the same picture in both polarities on every panel. By board:
+
+- **X4, X4 Pro and X4 Classic with an SSD1677, and the X3:** the FAST after the page leaves most of the picture's gray
+  (24,534 of 28,791 px on the X4, 27,713 of 32,266 on the X3; 4,257 and 4,553 in normal polarity), a HALF none. So the
+  grays may come only with **Refresh After Image Pages** on.
+- **X4, X4 Pro and X4 Classic with a UC8179 or a UC8279, the Murphy M3:** the answer alone. The UC8179 driver of the boards
+  with PSRAM took wrong pixels for the page on the glass after a picture's gray; fixed 2027-01-01 (SDK #87).
+- **EEGO A4:** the answer alone, but its gray pass drives every pixel again, the black page too. Look closely.
+- **LilyGo T5S3:** pictures go out on the 16-level canvas there, which the SDK does not lend while inverted. The kind of
+  gray cache is chosen when the book opens, and would have to be chosen again when the polarity changes.
+- **The Picco's DEPG panel and the Sticky:** left out on purpose. The SDK names a visible brightness pulse on dark pages for
+  the first. It may come from the edges of text, which this pass leaves out. Not looked at.
 
 ## For the next SDK resync
 

@@ -14,6 +14,7 @@
 
 #include "Epub/FlowContext.h"
 #include "Epub/ParagraphIndent.h"
+#include "Epub/TextSpacing.h"
 
 class BuildArena;
 class GfxRenderer;
@@ -37,10 +38,13 @@ struct Profile {
   bool extraParagraphSpacing = false;
   // The reader's Paragraph Indent (Section::BuildParams): Book's Style, which the goldens were laid out with.
   uint8_t paragraphIndent = static_cast<uint8_t>(ParagraphIndent::FromBook);
+  TextSpacing textSpacing;  // the reader's Word Spacing and Character Spacing
   uint8_t paragraphAlignment = 0;
   uint16_t viewportWidth = 460;
   uint16_t viewportHeight = 760;
   bool hyphenationEnabled = false;
+  bool widowOrphanControl = true;
+  bool pageFill = false;
   bool fontSizeNormalization = true;
   bool embeddedStyle = true;
   bool bionicReadingEnabled = false;

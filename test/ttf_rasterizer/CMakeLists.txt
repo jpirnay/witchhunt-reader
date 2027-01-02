@@ -25,6 +25,7 @@ add_executable(TtfRasterizerTest
   TtfVsFreeTypeTest.cpp
   TtfEmboldenTest.cpp
   TtfSlantTest.cpp
+  TtfOutlineStreamTest.cpp
   TtfStemFitTest.cpp
   TtfCorruptFontTest.cpp
   CffFixtureTest.cpp
@@ -39,6 +40,7 @@ add_executable(TtfRasterizerTest
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfCffCharString.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfCffLoad.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfFace.cpp
+  ${REPO_ROOT}/lib/EpdFont/ttf/TtfOutlineStream.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfRasterizer.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfStemFit.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/third_party/freetype/ftgrays.c

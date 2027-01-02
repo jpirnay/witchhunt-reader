@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-// What the reader bars' Layout tab sets: the values a book is laid out and drawn with, in the numbering the settings
+// What the reader bars' Layout sheet sets: the values a book is laid out and drawn with, in the numbering the settings
 // store them in (CrossPointSettings). The reader fills in one set for each LayoutScope; the bars hand back the set they
 // changed (ReaderLayoutChange). Kept to plain numbers, with no header of the firmware's, because every activity sees it
 // through ActivityResult.h. The controls that change them are ReaderLayoutControls.h.
@@ -17,6 +17,9 @@ struct ReaderLayoutValues {
   uint8_t paragraphAlignment = 0;  // CrossPointSettings::PARAGRAPH_ALIGNMENT
   bool hyphenation = false;
   uint8_t textDarkness = 0;  // CrossPointSettings::TEXT_DARKNESS
+  uint8_t fontWeight = 0;    // CrossPointSettings::FONT_WEIGHT
+  uint8_t wordSpacing = 0;   // a step of TextSpacing.h, and so is the next
+  uint8_t letterSpacing = 0;
   bool embeddedStyle = false;
 
   bool operator==(const ReaderLayoutValues& other) const = default;
@@ -25,7 +28,20 @@ struct ReaderLayoutValues {
 namespace ReaderLayout {
 
 // The tab's controls, steppers first: every value of ReaderLayoutValues but the font, which has a cell of its own.
-enum class Control : uint8_t { Size, Line, Margin, Darkness, Paragraph, Align, Hyphenation, BookStyle, Count };
+enum class Control : uint8_t {
+  Size,
+  Line,
+  Margin,
+  Darkness,
+  Weight,
+  Word,
+  Letter,
+  Paragraph,
+  Align,
+  Hyphenation,
+  BookStyle,
+  Count
+};
 constexpr uint8_t kControlCount = static_cast<uint8_t>(Control::Count);
 
 // True when `a` and `b` lay a book out differently. Darkness only changes how the page is drawn.
@@ -37,10 +53,10 @@ inline bool laysOutDifferently(const ReaderLayoutValues& a, const ReaderLayoutVa
 
 }  // namespace ReaderLayout
 
-// What the Layout tab's values apply to, the ones it shows and the ones it changes.
+// What the Layout sheet's values apply to, the ones it shows and the ones it changes.
 enum class LayoutScope : uint8_t { ThisBook, AllBooks, Profile };
 
-// The Layout tab's values to store and lay the book out with (storesFor(), ReadingProfileChoice.h).
+// The Layout sheet's values to store and lay the book out with (storesFor(), ReadingProfileChoice.h).
 struct ReaderLayoutChange {
   static constexpr uint16_t bitOf(const ReaderLayout::Control control) {
     return static_cast<uint16_t>(1u << static_cast<uint8_t>(control));

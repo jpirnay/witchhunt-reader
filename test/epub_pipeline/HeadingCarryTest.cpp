@@ -302,8 +302,9 @@ TEST_F(HeadingCarryBookTest, AFileThatCannotBeReadIsAskedAgain) {
   EXPECT_TRUE(epub->isCarriedSpine(0));
 }
 
-// The layout's parser stops at a markup error. A heading file with one, laid out at the top of the next file, ended
-// that build in the heading, and the chapter was its title alone. It keeps a page of its own.
+// What is a heading to the tag scanner alone can be something else to the layout's parser where the markup has an
+// error. Such a file keeps a page of its own. When that parser still stopped at errors, one laid out at the top of the
+// next file ended that build in the heading, and the chapter was its title alone.
 TEST_F(HeadingCarryBookTest, AHeadingFileWithAMarkupErrorIsNotCarried) {
   Section::BuildParams p;
   p.viewportWidth = 480;

@@ -28,6 +28,7 @@
 #include "Epub/blocks/TextBlock.h"
 #include "GfxRenderer.h"
 #include "PipelineRunner.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -59,8 +60,8 @@ pipeline_harness::Profile profileOf(const Book& book) {
 
 fs::path workDirFor(const std::string& label) {
   // Per test as well as per book: ctest runs the cases of one book side by side.
-  const fs::path dir = fs::temp_directory_path() / ("epub_bidi_rules_" + label + "_" +
-                                                    testing::UnitTest::GetInstance()->current_test_info()->name());
+  const fs::path dir = hostTempDir() / ("epub_bidi_rules_" + label + "_" +
+                                        testing::UnitTest::GetInstance()->current_test_info()->name());
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir;

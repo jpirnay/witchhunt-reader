@@ -40,6 +40,7 @@
 #include "LookAheadPause.h"
 #include "OpenBookkeeping.h"
 #include "PackOffer.h"
+#include "PageGrayPass.h"
 #include "ProgressMapper.h"
 #include "ReaderUtils.h"
 #include "ReadingProfileChoice.h"
@@ -715,9 +716,12 @@ class EpubReaderActivity final : public Activity {
   // Cleared by loop() after running the deferred pass, and on every page turn.
   struct PendingGrayscale {
     bool active = false;
-    std::shared_ptr<Page> page;  // page whose text needs the AA pass
-    bool imagesGray = true;      // its images replay their gray cache in the pass (not in Black & White)
-    bool picturesGray = false;   // and at least one was drawn, not a placeholder: pictureGrayOnGlass_ once it ran
+    std::shared_ptr<Page> page;  // page that needs the AA pass
+    // What the pass draws, as decided when the page was: Dark Mode can change before the pass runs, and the page on the
+    // glass is still the one drawn then.
+    PageGrayPass::Covers covers;
+    // covers.pictures, and at least one was drawn, not a placeholder: pictureGrayOnGlass_ once the pass ran.
+    bool picturesGray = false;
     int fontId = 0;
     int marginLeft = 0;
     int contentTop = 0;
@@ -1373,7 +1377,7 @@ class EpubReaderActivity final : public Activity {
   // nothing worth having and cost the next visit a needless re-open.
   void suspendBackgroundWork();
   void resumeBackgroundWork();
-  // Takes down the live bars and the note, and stores what the Layout tab still owes. Call it before a screen takes a
+  // Takes down the live bars and the note, and stores what the Layout sheet still owes. Call it before a screen takes a
   // copy of the settings; startActivityForResult() calls it too, and a second call in one pass finds nothing to do.
   // True when the book is being opened again: the caller then opens no screen.
   bool settleForScreen(const char* screen);
@@ -1548,7 +1552,7 @@ class EpubReaderActivity final : public Activity {
   // sheet from main.cpp, the same tick's loop() re-armed the pre-render, and the sheet stayed until the next press
   // turned the page). Under RenderLock.
   bool overlayLeftOnPanel_ = false;
-  // A change on the Layout tab waits for the bars showing it to be painted (serviceLiveBars). Loop task only.
+  // A change on the Layout sheet waits for the bars showing it to be painted (serviceLiveBars). Loop task only.
   bool liveLayoutOwed_ = false;
   // The live bars showed the page in another layout: the pass that takes them off cleans the panel where that is cheap
   // (dismissLiveBars). Under RenderLock.
@@ -1564,7 +1568,7 @@ class EpubReaderActivity final : public Activity {
   std::array<BuiltLiveLayout, 8> builtLiveLayouts_{};
   uint8_t builtLiveLayoutsNext_ = 0;
   void noteLiveLayoutBuilt();
-  // The Layout tab asks for a layout other than the page's, and one this chapter already has on the card.
+  // The Layout sheet asks for a layout other than the page's, and one this chapter already has on the card.
   bool liveLayoutChangeIsBuilt();
   // The live bars are open. False at compile time where they never open (the C3s), so their code drops out there.
   bool liveBarsOpen() const;
@@ -1575,7 +1579,7 @@ class EpubReaderActivity final : public Activity {
   void drawLiveOverlay();
   // One loop() pass with the live bars open: their input, then what it asked for.
   void serviceLiveBars();
-  // The Layout tab's values applied as they changed, the page owed, and the bars told what the book is read with now.
+  // The Layout sheet's values applied as they changed, the page owed, and the bars told what the book is read with now.
   // True when the book is opened again instead.
   bool applyLiveLayout();
   // The bars closed by their own input: they come down, and the reader does what they asked (onReaderBarsClosed).
@@ -1600,14 +1604,14 @@ class EpubReaderActivity final : public Activity {
   // The bars into the frame being drawn, over `page`, its top at `pageY`, and its status bar; the page is the one owed.
   // `redrawWhenBuilt`: liveOverlayRedrawWhenBuilt_. Under RenderLock.
   void drawLiveOverlayOverPage(const Page& page, int pageY, bool redrawWhenBuilt);
-  // The sizes the reader's font offers, for the Layout tab.
+  // The sizes the reader's font offers, for the Layout sheet.
   ReaderSizeList layoutSheetSizes() const;
-  // The Layout tab's values (ReaderLayoutValues) of a book read with `settings`: as this one is read now, and as the
+  // The Layout sheet's values (ReaderLayoutValues) of a book read with `settings`: as this one is read now, and as the
   // global settings alone have them.
   static ReaderLayoutValues layoutValuesOf(const BookReaderSettings& settings);
   ReaderLayoutValues effectiveLayoutValues() const { return layoutValuesOf(settings_); }
   static ReaderLayoutValues globalLayoutValues() { return layoutValuesOf({}); }
-  // What the Layout tab offers. Kept until the bars open again, as a change can be stored after they are gone. Loop
+  // What the Layout sheet offers. Kept until the bars open again, as a change can be stored after they are gone. Loop
   // task.
   OfferedProfile offeredProfile_;
   enum class LayoutApplied : uint8_t {
@@ -1615,30 +1619,30 @@ class EpubReaderActivity final : public Activity {
     NotStored,   // the profile could not be written: it keeps its values, and a message says so
     BookReopens  // instead of being laid out: this reader is on its way out
   };
-  // Stores a change on the Layout tab where its scope says, and lays the book out with it. `fontAtEntry`: the tab's
+  // Stores a change on the Layout sheet where its scope says, and lays the book out with it. `fontAtEntry`: the tab's
   // (TabState::fontAtEntry()).
   LayoutApplied applyReaderLayout(const ReaderLayoutChange& change, std::optional<ScopeFont>* fontAtEntry);
   // Its first half: the values are the book's, the settings' or the profile's from here on, and the chapter keeps the
   // layout it has. False when the profile could not be written; the scope counts all the same. Reads and writes the
   // card. The caller may hold the render lock.
   bool storeReaderLayout(ReaderLayoutChange change, std::optional<ScopeFont>* fontAtEntry);
-  // The Layout tab where it shows what the book is not laid out with yet, for bars that are taken down without their
+  // The Layout sheet where it shows what the book is not laid out with yet, for bars that are taken down without their
   // result: a font that waits for them to close, or a change that waits for them to be painted. Loop task.
   std::optional<ReaderLayout::TabState> owedLiveLayout() const;
-  // settings.json for the Layout tab's last change, owed until that change's page is up: 0.2 s on the X3 that the page
-  // waited for at each step. Whatever ends the reader or opens a screen over it before that writes it first, and the
-  // chapter's layout, which leaves no heap for it, waits for it. Nothing reads the file meanwhile. Loop
-  // task, but for a restart out of a render pass (saveStateForRestart).
+  // settings.json for the Layout sheet's last change, owed until that change's page is up: 0.2 s on the X3 that the
+  // page waited for at each step. Whatever ends the reader or opens a screen over it before that writes it first, and
+  // the chapter's layout, which leaves no heap for it, waits for it. Nothing reads the file meanwhile. Loop task, but
+  // for a restart out of a render pass (saveStateForRestart).
   std::atomic<bool> settingsSaveOwed_{false};
   void saveSettingsOncePageIsUp();
   void saveOwedSettings();
   // After a change of the book's own settings or the global ones: opens the book again where its Publisher Fonts now
   // apply and were never examined, or Publisher Styles were switched on (`stylesSwitchedOn`) and its stylesheet was
-  // never compiled (true), else lays it out again from the page on screen. `layoutTabBefore`: only the Layout tab's
+  // never compiled (true), else lays it out again from the page on screen. `layoutTabBefore`: only the Layout sheet's
   // values have changed, from these, and the page on screen shows it first (previewLayoutChange).
   bool relayoutWithChangedSettings(bool stylesSwitchedOn, const ReaderLayoutValues* layoutTabBefore = nullptr);
 
-  // --- The page on screen laid out alone, for a change on the Layout tab (LayoutPreview,
+  // --- The page on screen laid out alone, for a change on the Layout sheet (LayoutPreview,
   // docs/design/layout-preview.md) Made once the tab is open, gone with the page it is for. Under RenderLock, all of
   // these too.
   std::unique_ptr<LayoutPreview> layoutPreview_;
@@ -1650,9 +1654,9 @@ class EpubReaderActivity final : public Activity {
   bool lookForPreviewPlace(uint32_t budgetMs);
   // The same in the live bars' idle time, where nothing is drawn or refreshed meanwhile. Takes the lock itself.
   void stepPreviewPlace();
-  // A change on the Layout tab can show on the page alone. True as well while its place is still being looked for.
+  // A change on the Layout sheet can show on the page alone. True as well while its place is still being looked for.
   bool previewTakesChanges() const;
-  // The Layout tab's values have changed from `before`, and the book is read with the new ones now: has the next pass
+  // The Layout sheet's values have changed from `before`, and the book is read with the new ones now: has the next pass
   // lay the page out alone. False where it cannot: the chapter is laid out anew then.
   bool previewLayoutChange(const ReaderLayoutValues& before);
   // The reader is where the preview's page is: on its page of the section, or on the way to its text.
@@ -1717,12 +1721,23 @@ class EpubReaderActivity final : public Activity {
   uint8_t imageRenderingSetting() const;
   // Tells the pictures what their 1-bit cache is for (ImageBlock::setOneBitRule).
   void takeOneBitRule();
-  // How this page's images are drawn: the setting, Display drawn as Black & White in Dark Mode
-  // (ReaderImageMode::forOutput). Every gray-pass and gray-canvas decision reads this one.
+  // How this page's images are drawn: the setting, Display drawn as Black & White in Dark Mode on a panel without grays
+  // there (ReaderImageMode::forOutput). Every gray-pass and gray-canvas decision reads this one.
   uint8_t getEffectiveImageRendering() const;
   // Whether the page's images take part in its gray pass: not in Black & White (ReaderImageMode).
   bool imagesTakeGrayPass(const Page& page) const;
+  // What the page's gray pass draws, text, pictures or both; nothing: the page has none (PageGrayPass.h). Every site
+  // that plans, runs or owes the pass of a page that may have pictures asks this; one of a page of text alone asks
+  // getEffectiveTextAntiAliasing().
+  PageGrayPass::Covers grayPassFor(const Page& page) const;
+  // The same where the page is not at hand, only whether it has pictures the pass draws.
+  PageGrayPass::Covers grayPassGiven(bool pageHasPictures) const;
+  // Pictures take a gray pass of their own: Dark Mode, on a panel that lays one over an inverted page.
+  bool graysPicturesInverted() const;
   uint8_t getEffectiveParagraphAlignment() const;
+  // Text Anti-Aliasing is on, on a panel that shows gray at all: pictures have their grays with it too.
+  bool grayIsWanted() const;
+  // Text edges show in gray: wanted, and not lost to Dark Mode (DarkMode::showsTextAntiAliasing).
   bool getEffectiveTextAntiAliasing() const;
   // Text Anti-Aliasing's Fast, where the panel draws it (one refresh for a text page and its grey): the book's own
   // choice, else the setting. On any other panel Fast is the setting's On, and pages go the two-pass way.

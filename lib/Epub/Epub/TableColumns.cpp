@@ -1,6 +1,7 @@
 #include "TableColumns.h"
 
 #include <GfxRenderer.h>
+#include <LetterSpacing.h>
 #include <Logging.h>
 #include <SaxParser/HtmlEntities.h>
 #include <Utf8.h>
@@ -14,11 +15,19 @@
 #include "BionicReading.h"
 #include "CjkLineBreak.h"
 #include "CjkPunctuation.h"
+#include "SpacedGap.h"
 #include "TokenBoundary.h"
 #include "VerticalDraw.h"
 #include "VisibleText.h"
 
 namespace {
+
+uint32_t lastCharacter(const char* text) {
+  uint32_t last = 0;
+  const auto* p = reinterpret_cast<const unsigned char*>(text);
+  while (const uint32_t codepoint = utf8NextCodepoint(&p)) last = codepoint;
+  return last;
+}
 
 constexpr uint16_t kCellPadding = 2 * TABLE_CELL_PADDING;
 constexpr uint16_t kLeastColumn = MIN_COL_INNER_WIDTH + kCellPadding;
@@ -227,13 +236,14 @@ TableColumnWidths divideTableWidth(const TableColumnNeeds& needs, const uint16_t
   return widths;
 }
 
-bool TableColumnReader::begin(void* state) {
+bool TableColumnReader::begin(void* state, const bool broken) {
   const bool styled = styles_ != nullptr;
   parser_.setExternalState(state, parserBytes(styled));
   kept_ = new (static_cast<uint8_t*>(state) + parserBytes(styled)) Kept{};
   renderer_.ensureFontReady(fontId_, " ");  // endWord() asks for its width
   // As the layout reads the chapter: HTML's bare void tags repaired.
   if (parser_.init(this, onStart, onEnd, onText, onEntity, /*htmlVoidTagRepair=*/true, profile(styled))) {
+    if (broken) parser_.expectErrors();
     return true;
   }
   LOG_ERR("TBL", "%s", parser_.errorString());
@@ -371,7 +381,15 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   }
   // A dash that opens a word stays on it.
   dashEnds_ = last_ != 0;
+  if (first_ == 0) first_ = codepoint;
   if (codepoint == kNoBreakSpace) {
+    if (!spacing_.isDefault()) {
+      // As wide as a gap between two words. What follows it is not read yet: taken for what makes it wider.
+      measurePiece();
+      wordWidth_ += static_cast<uint32_t>(gapBetween(last_, spacing_.letterHundredths > 0 ? 'x' : 0));
+      last_ = beforePiece_ = codepoint;
+      return;
+    }
     bytes = " ";
     size = 1;
   }
@@ -416,7 +434,22 @@ void TableColumnReader::close() {
 int TableColumnReader::advanceOf(const char* text, const bool bold) const {
   const auto style = bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   return marks_ ? verticalTextAdvance(renderer_, fontId_, text, style, TextScale(), *marks_)
-                : renderer_.getTextAdvanceX(fontId_, text, style);
+                : renderer_.getTextAdvanceX(fontId_, text, style,
+                                            renderer_.letterSpacingFP(fontId_, spacing_.letterHundredths));
+}
+
+int TableColumnReader::seamAfter(const uint32_t left, const char* text) const {
+  if (spacing_.letterHundredths == 0 || left == 0) return 0;
+  const auto* p = reinterpret_cast<const unsigned char*>(text);
+  if (!letter_spacing::between(left, utf8NextCodepoint(&p))) return 0;
+  return renderer_.snapSpaceAdvance(fontId_, renderer_.letterSpacingFP(fontId_, spacing_.letterHundredths));
+}
+
+int TableColumnReader::gapBetween(const uint32_t left, const uint32_t right) const {
+  if (spacing_.isDefault()) return renderer_.getSpaceWidth(fontId_);
+  return spacedGap(renderer_, fontId_, TextScale(), spacing_,
+                   renderer_.spaceGlyphAdvanceFP(fontId_, EpdFontFamily::REGULAR),
+                   letter_spacing::takes(left) && letter_spacing::takes(right));
 }
 
 void TableColumnReader::measurePiece() {
@@ -428,20 +461,24 @@ void TableColumnReader::measurePiece() {
   if (width == 0) {
     // As the layout before it measures: a card font reads a letter it was not told of from the card, one at a time.
     renderer_.ensureFontReady(fontId_, word_);
+    width = seamAfter(beforePiece_, word_);
     if (bionic_ && !isBoldNow()) {
+      uint32_t before = 0;
       bionic_reading::forEachPiece(std::string_view(word_, wordBytes_),
                                    [&](const size_t start, const size_t end, const bool bold) {
                                      const char after = std::exchange(word_[end], '\0');
-                                     width += advanceOf(word_ + start, bold);
+                                     width += seamAfter(before, word_ + start) + advanceOf(word_ + start, bold);
+                                     before = lastCharacter(word_ + start);
                                      word_[end] = after;
                                    });
     } else {
-      width = advanceOf(word_, isBoldNow());
+      width += advanceOf(word_, isBoldNow());
     }
     if (oneCjk) cjk = static_cast<uint16_t>(std::max(width, 0));
   }
   wordWidth_ += static_cast<uint32_t>(std::max(width, 0));
   wordBytes_ = 0;
+  beforePiece_ = last_;
 }
 
 void TableColumnReader::endWord() {
@@ -457,14 +494,17 @@ void TableColumnReader::endWord() {
     column.word = std::max(column.word, width);
     if (width > MIN_COL_INNER_WIDTH) column.words.add(width, digit_ ? kNumberWeight : 1);
     if (line_ < total_) {
-      if (spaceBefore_ && line_ != 0) line_ += static_cast<uint32_t>(renderer_.getSpaceWidth(fontId_));
+      if (spaceBefore_ && line_ != 0) line_ += static_cast<uint32_t>(gapBetween(lineLast_, first_));
       line_ += wordWidth_;
     }
   }
+  lineLast_ = last_;
   spaceBefore_ = false;
   wordBytes_ = 0;
   wordWidth_ = 0;
+  first_ = 0;
   last_ = 0;
+  beforePiece_ = 0;
   dashEnds_ = false;
   digit_ = false;
 }

@@ -127,9 +127,8 @@ bool GestureEventManager::consumeAction(BA& action, Point& at, const bool inRead
     // The CORNERS are live on every screen; the five ZONES stay reader-only. The line is
     // drawn on size, not on taste: a zone is a third of the glass and would sit on top of
     // whatever a screen has drawn there, while a corner is an eighth of the shorter edge at
-    // an extremity, and outside the reader the only other long-press consumer is the button
-    // hint strip along the bottom (ActivityManager::dispatchHintStripTap) — every other
-    // screen resolves lists, covers, the tab bar and the keyboard on TAPS.
+    // an extremity: it covers little of what a screen takes a long press on itself (a book on
+    // Home, a row or cover in the Library, a key, the button hint strip).
     //
     // Opening the corners up is what makes the reading-light toggle mean the same thing
     // everywhere. A control that works in a book and silently does nothing on the home

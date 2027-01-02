@@ -334,6 +334,35 @@ TEST_F(CellLines, OfALongParagraphAreThoseOfThePages) {
   EXPECT_EQ(pageLines("<table><tr><td><table><tr><td>" + text + "</td></tr></table></td></tr></table>"), plain);
 }
 
+// A row that is no grid follows the reader's Hyphenation, as the text around the table does. A grid's cell does not.
+TEST_F(CellLines, OfARowSetAsParagraphsAreHyphenated) {
+  const std::string text =
+      "Internationalisation notwithstanding, the extraordinarily uncharacteristic representatives misunderstood the "
+      "incomprehensible constitutional responsibilities overwhelmingly.";
+  const auto hyphens = [](const std::vector<PageText>& lines) {
+    return std::count_if(lines.begin(), lines.end(),
+                         [](const PageText& line) { return !line.text.empty() && line.text.back() == '-'; });
+  };
+  const std::string streamed = "<table><tr><td>" + text + "<table><tr><td>in</td></tr></table></td></tr></table>";
+  const std::string narrow = "<table><tr><td>" + text + "</td><td>" + text + "</td></tr></table>";
+  // Too narrow for the row's two columns: they would be taller than the page.
+  profile.viewportWidth = 199;
+  profile.viewportHeight = 327;
+  for (const std::string& body : {streamed, narrow}) {
+    profile.hyphenationEnabled = false;
+    EXPECT_GT(pageLines(body).size(), 10u) << body;
+    EXPECT_EQ(hyphens(pageLines(body)), 0) << body;
+    profile.hyphenationEnabled = true;
+    EXPECT_GE(hyphens(pageLines(body)), hyphens(pageLines("<p>" + text + "</p>"))) << body;
+  }
+  EXPECT_GT(hyphens(pageLines("<p>" + text + "</p>")), 2);
+
+  profile.viewportWidth = 460;
+  const std::vector<std::string> grid = cells(narrow);
+  EXPECT_EQ(grid.size(), 2u);
+  for (const std::string& cell : grid) EXPECT_EQ(cell.find('-'), std::string::npos) << cell;
+}
+
 // A cell of a table in a cell, whose words are never held for a grid.
 TEST_F(CellLines, StandInATableInACell) {
   const std::vector<PageText> lines = pageLines(

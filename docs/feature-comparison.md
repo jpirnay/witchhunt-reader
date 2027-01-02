@@ -12,7 +12,8 @@ sees and does on the device.
 > trying text settings was added on 2026-12-16, against CrossPoint develop `608608f31`, and the one on the chip sleeping
 > between page turns the same day, against `57c17e41b`. The row on characters the reading font lacks was added on
 > 2026-12-25, against `bc9d22c67`. For Witch Reader 2.60 the rows that either project has changed since were checked
-> again the same day, against the same commit. The boards row, the speed on the X3 and the pictures of
+> again the same day, against the same commit. The rows on options for a book from Home and on filling pages were added on
+> 2027-01-01, against `c6539a7ca`. The boards row, the speed on the X3 and the pictures of
 > both under [Rendering comparisons](#rendering-comparisons) are from 2026-12-28, against `82bb8a3cb`; seven pictures of
 > Witch Reader were taken anew on 2026-12-29. The bidi and shaping figures and the speed on the other boards were not
 > measured again: they are from November 2026.
@@ -35,8 +36,8 @@ turns pages with anti-aliasing faster; without anti-aliasing the two turn pages 
 back after 1.4 s, a second sooner than CrossPoint (2.2 s without a Full install). On the X4, the X4 Pro and the
 BOOX Picco both were last measured in November 2026 ([measured](#measured-speed-and-memory)).
 
-**CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, word and
-character spacing, a font of your choice in the menus, guide lines under the text, file rename
+**CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, a font
+of your choice in the menus, guide lines under the text, file rename
 and multi-delete on the device, and 34 interface languages. It runs on seven boards Witch Reader does not support
 (M5Stack PaperMono, PaperS3 and M5Paper v1.1, Metalio E-Ink 4 and 4 Plus, Waveshare ESP32-S3-ePaper-3.97 and OnePage
 Reader), plus the Seeed reTerminal Sticky, for which Witch Reader ships an experimental, untested release build.
@@ -68,8 +69,9 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | CSS `white-space` | ✅ all six values: kept spaces, tabs and line breaks, `nowrap`, `pre-line` | ⚠️ `pre`, `pre-wrap` and `break-spaces` keep spaces; `nowrap` and `pre-line` ignored |
 | CSS `initial-letter` | ✅ 2 to 6 lines, raised or sunk | ⚠️ 2 to 6 lines, no raise or sink |
 | Line spacing | ✅ 80–175 % in 11 steps, or the book's `line-height` | ✅ 100–175 % in 7 steps |
-| Word spacing | ❌ | ✅ 50–200 % of a space |
-| Character spacing | ❌ | ✅ −2 to +2 px |
+| Pages that end at the same height | ✅ Page Fill, off by default: the space left at a full page's foot goes between its lines | ❌ |
+| Word spacing | ✅ 60–200 % of a space in 9 steps | ✅ 50–200 % of a space |
+| Character spacing | ✅ −0.10 to +0.10 of the text size in 11 steps | ✅ −2 to +2 px |
 | Paragraph indent | ✅ None, 0.5 to 2 em, or the book's own | ✅ 0 to 5 spaces, or the book's own |
 | Margins | ✅ top and bottom set apart from left and right | ⚠️ one margin for all sides |
 | Progressive JPEG | ✅ full resolution | ⚠️ 1/8 resolution |
@@ -92,6 +94,7 @@ and heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and
 | Built-in reader fonts | ✅ Serif (made from Source Serif 4 Caption) and Noto Sans, 10–26 pt (20–26 pt enlarged from 18 pt) | ⚠️ Noto Sans, 12–18 pt; Noto Serif and OpenDyslexic as downloads |
 | Publisher fonts (the book's embedded fonts) | ✅ body text, accents or both, on every board | ⚠️ boards with PSRAM only: all but the body font (the default), or all text |
 | A font of your choice in menus and titles | ❌ only their size, Normal or Large | ✅ a suitable family from the card |
+| A reading font drawn heavier | ✅ Font Weight, three steps, for TTF and OTF fonts and a book's own | ❌ |
 | Characters the reading font lacks | ✅ drawn from a font you choose (Backup Font) or the built-in Noto Sans; a `.cpfont` font takes Noto Sans only | ⚠️ filled from Noto Sans when a downloadable font is built, not on the reader |
 | A book in another script picks a font of that script | ✅ uses an installed family, or offers to download one | ❌ choose the font by hand |
 
@@ -117,7 +120,7 @@ OpenType files on ESP32-S3 boards. On the X3 and X4, see [Memory](#memory).
 | CJK emphasis dots (`text-emphasis`) | ✅ all 10 filled/open styles | ❌ |
 | Hyphenation languages | ✅ 33: English built in, 32 as downloadable packs | ✅ 11, built in |
 | Interface languages | ✅ 32, including Greek, Chinese, Japanese, Korean, Hebrew, Arabic and Persian (plus Saturday week start) | ✅ 34, including Arabic, Hebrew and Persian |
-| CJK book titles in menus | ✅ interface packs (1.5–3.3 MB downloads) | ⚠️ only when the reader font covers CJK |
+| CJK book titles in menus | ✅ interface packs (1.6–3.3 MB downloads) | ⚠️ only when the reader font covers CJK |
 | Indic and Burmese book titles in menus | ⚠️ shaped in the last book's font, when it has the script | ❌ not shaped |
 | On-screen keyboard layouts & RTL typing | ✅ 11 layouts (incl. Greek, Hebrew, Arabic), live-joined Arabic typing + visual-to-logical RTL caret | ✅ 10 layouts (no Greek; unjoined Arabic entry) |
 
@@ -140,6 +143,7 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Cover grid in the Library | ✅ in every tab | ❌ text lists; covers on the Home screen only |
 | Folder sorting | ✅ name, date, size or type | ⚠️ folders by name only; the Library tabs sort by title, author or date added |
 | File actions on the device | ✅ move, new folder, mark read, info, set as sleep image | ✅ delete several at once, rename, move |
+| Options for a book from Home | ✅ hold it on a touch screen: open, mark as read, info, delete its cache, remove from recents, go to its folder | ❌ a tap opens it; file actions are in the file browser |
 | Book info screen for books on the card | ✅ cover, metadata, paged description | ⚠️ for OPDS catalog entries only |
 | Bookmarks across all books | ✅ | ❌ per book |
 | Highlights and clippings | ❌ | ✅ saved to a Kindle-style `My Clippings.txt`, synced; 256 per book on the X3/X4 |
@@ -171,7 +175,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | The chip sleeps between page turns, to save battery | ✅ every board | ❌ only the Picco, while on USB power |
 | Power off | ⚠️ as a button action or when the sleep time runs out; cuts the battery off on the X4, the T5 S3 and the Picco, a deep sleep on the others | ⚠️ no action for it; on the X4, and on battery on the T5 S3, every sleep cuts the battery off |
 | Low battery | ✅ a message at 15 % and at 5 %, and it goes to sleep by itself before the battery gives out | ❌ |
-| Night mode (white on black) | ✅ Dark Mode, in the reader and every menu; on a schedule, from the light panel or the Picco's slide switch on the boards with a reading light | ✅ |
+| Night mode (white on black) | ✅ Dark Mode, in the reader and every menu, with the gray shades of a book's pictures on the BOOX Picco; on a schedule, from the light panel or the Picco's slide switch on the boards with a reading light | ✅ |
 | Clock on boards without a clock chip (X4) | ✅ software clock, set by every Wi-Fi connection, or by any button or gesture bound to Sync Time | ❌ boards with a clock chip only |
 | Time zone | ✅ list of 86, or detected from the IP address | ⚠️ list with automatic daylight saving, no detection |
 | Weather panel (Open-Meteo forecast) | ✅ | ❌ |
@@ -355,7 +359,7 @@ CrossPoint, so the two cannot be combined.
 
 | Device | What | Before | After |
 | --- | --- | :---: | :---: |
-| X3 | One size step on the Layout tab, page 132 of a long chapter | 6.2 s | 0.7–0.8 s |
+| X3 | One size step on the Layout sheet, page 132 of a long chapter | 6.2 s | 0.7–0.8 s |
 | X3 | First open: from the page on screen to the whole chapter laid out, in two steps | 5.6 s; 5.0 s | 5.05 s; 4.6 s |
 | X3 | First open: until the layout begins | 1.6 s | 1.15 s |
 | X3 | Page turn in a `.txt` or `.md` file | 1.17 s | 0.86 s |
@@ -372,7 +376,7 @@ CrossPoint, so the two cannot be combined.
 | Murphy M3 | Asleep to Home, tap of Power | 2.99 s | 2.52 s |
 | BOOX Picco | Chapter laid out, new boot loader | 2.65 s | 1.85 s |
 | BOOX Picco | Asleep to Home, tap of Power | 3.03 s | 2.69 s |
-| EEGO A4 | One size step on the Layout tab, page 132 of a long chapter | 7.3 s | 1.3 s |
+| EEGO A4 | One size step on the Layout sheet, page 132 of a long chapter | 7.3 s | 1.3 s |
 | EEGO A4 | Chapter laid out, new boot loader | 3.8 s | 2.9 s |
 | EEGO A4 | Chapter laid out while its page is drawn | 2.9 s | 2.1 s |
 | EEGO A4 | Menu to page | 2.15 s | 1.88 s |

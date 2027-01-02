@@ -21,7 +21,7 @@ namespace {
 
 constexpr int kFontId = 1;
 // What TextBlock::serialize writes after the arena: the alignment byte, the size multiplier, the heading font.
-constexpr size_t kStyleTrailerBytes = sizeof(CssTextAlign) + sizeof(float) + sizeof(int32_t);
+constexpr size_t kStyleTrailerBytes = sizeof(CssTextAlign) + sizeof(float) + sizeof(int32_t) + sizeof(int8_t);
 
 // A line of `words` (views, as the bidi line pass hands them over) 50 px apart, every word REGULAR, with the display
 // forms, the logical order and the annotations given; an empty vector stands for none.

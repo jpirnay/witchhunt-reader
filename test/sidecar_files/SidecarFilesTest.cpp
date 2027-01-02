@@ -9,6 +9,8 @@
 #include <iterator>
 #include <string>
 
+#include "test/shims/HostTempDir.h"
+
 namespace fs = std::filesystem;
 
 namespace {
@@ -17,7 +19,7 @@ class SidecarFilesTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    root_ = fs::temp_directory_path() / ("sidecar_test_" + std::string(info->name()));
+    root_ = hostTempDir() / ("sidecar_test_" + std::string(info->name()));
     fs::remove_all(root_);
     fs::create_directories(root_ / "from");
     fs::create_directories(root_ / "to");

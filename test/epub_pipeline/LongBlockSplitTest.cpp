@@ -9,6 +9,7 @@
 
 #include "LogObserver.h"
 #include "PipelineRunner.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -20,7 +21,7 @@ void countSplits(const char* /*level*/, const char* origin, const char* message)
 }
 
 TEST(LongBlockSplit, AWideLineOfManyTokensDoesNotSplitOnEveryWord) {
-  const fs::path work = fs::temp_directory_path() / "epub_long_block_split";
+  const fs::path work = hostTempDir() / "epub_long_block_split";
   fs::remove_all(work);
   fs::create_directories(work);
   pipeline_harness::Profile profile;
@@ -38,7 +39,9 @@ TEST(LongBlockSplit, AWideLineOfManyTokensDoesNotSplitOnEveryWord) {
   EXPECT_GT(pages, 0);
   std::printf("[ LongBlockSplit ] splits: %d\n", gSplits);
   EXPECT_GT(gSplits, 0);  // the log was captured
-  EXPECT_LE(gSplits, 12);
+  // One line holds the stress paragraph's 400 tokens, so no split gives any away: each waits for 48 more than the last
+  // kept, 7 of them from 97 tokens on, in each of the harness's two builds.
+  EXPECT_LE(gSplits, 14);
 }
 
 }  // namespace

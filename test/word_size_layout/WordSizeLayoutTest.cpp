@@ -937,3 +937,35 @@ TEST(HyphenationSearch, TheWidestFittingPrefixIsChosenAtEveryColumn) {
   }
   Hyphenator::setPreferredLanguage("");
 }
+
+TEST(TextBlockUnderline, SupAndSubFollowShiftedBaselineAndScaleThickness) {
+  GfxRenderer renderer;
+  const auto regularUl = static_cast<EpdFontFamily::Style>(EpdFontFamily::UNDERLINE);
+  const auto supUl = static_cast<EpdFontFamily::Style>(EpdFontFamily::SUP | EpdFontFamily::UNDERLINE);
+  const auto subUl = static_cast<EpdFontFamily::Style>(EpdFontFamily::SUB | EpdFontFamily::UNDERLINE);
+  TextBlock line({"base", "sup", "sub", "bigsup"}, {0, 50, 90, 130}, {regularUl, supUl, subUl, supUl}, noIndentStyle(),
+                 {100, 50, 50, 80});
+  line.render(renderer, kFontId, 0, 100);
+
+  ASSERT_EQ(renderer.drawLineCalls.size(), 4u);
+  const int blockAscender = renderer.getFontAscenderSize(kFontId);
+  const int baseline = 100 + blockAscender;
+
+  // Normal word: baseline + 3, thickness 2.
+  EXPECT_EQ(renderer.drawLineCalls[0].y1, baseline + 3);
+  EXPECT_EQ(renderer.drawLineCalls[0].width, 2);
+
+  // 50% SUP: raised baseline + 2, thickness 1.
+  EXPECT_EQ(renderer.drawLineCalls[1].y1, baseline - blockAscender * 2 / 5 + 2);
+  EXPECT_LT(renderer.drawLineCalls[1].y1, renderer.drawLineCalls[0].y1);
+  EXPECT_EQ(renderer.drawLineCalls[1].width, 1);
+
+  // 50% SUB: lowered baseline + 2, thickness 1.
+  EXPECT_EQ(renderer.drawLineCalls[2].y1, baseline + blockAscender / 4 + 2);
+  EXPECT_GT(renderer.drawLineCalls[2].y1, renderer.drawLineCalls[0].y1);
+  EXPECT_EQ(renderer.drawLineCalls[2].width, 1);
+
+  // 80% SUP (>= 75%): raised baseline + 2, thickness 2.
+  EXPECT_EQ(renderer.drawLineCalls[3].y1, baseline - blockAscender * 2 / 5 + 2);
+  EXPECT_EQ(renderer.drawLineCalls[3].width, 2);
+}

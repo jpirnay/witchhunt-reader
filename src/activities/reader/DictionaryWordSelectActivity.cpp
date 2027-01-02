@@ -9,6 +9,7 @@
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <HeapFit.h>
+#include <LetterSpacing.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <freertos/FreeRTOS.h>
@@ -182,8 +183,8 @@ int pieceWidth(const GfxRenderer& renderer, const TextBlock::WordBox& geometry, 
   if ((flags & DRAW_VERTICAL) != 0) {
     return verticalTextAdvance(renderer, geometry.fontId, piece, geometry.style, geometry.scale, columnMarksOf(flags));
   }
-  return geometry.scale.isOne() ? renderer.getTextWidth(geometry.fontId, piece, geometry.style)
-                                : renderer.getTextWidthScaled(geometry.fontId, piece, geometry.style, geometry.scale);
+  return TextBlock::horizontalWidth(renderer, geometry.fontId, piece, geometry.style, geometry.scale,
+                                    geometry.letterSpacing);
 }
 
 // How far the pen moves past that piece: its advance, not its ink width. A vertical line's run down the column is both.
@@ -192,8 +193,21 @@ int pieceAdvance(const GfxRenderer& renderer, const TextBlock::WordBox& geometry
   if ((flags & DRAW_VERTICAL) != 0) {
     return verticalTextAdvance(renderer, geometry.fontId, piece, geometry.style, geometry.scale, columnMarksOf(flags));
   }
-  const int advance = renderer.getTextAdvanceX(geometry.fontId, piece, geometry.style);
+  const int advance = renderer.getTextAdvanceX(geometry.fontId, piece, geometry.style,
+                                               renderer.letterSpacingFP(geometry.fontId, geometry.letterSpacing));
   return geometry.scale.isOne() ? advance : geometry.scale.apply(advance);
+}
+
+// The space the line has between that piece's last letter and `next`, the first character behind it in the same token.
+int spaceAfterPiece(const GfxRenderer& renderer, const TextBlock::WordBox& geometry, const char* piece,
+                    const char* next) {
+  if (geometry.letterSpacing == 0) return 0;
+  letter_spacing::Walk walk(renderer.letterSpacingFP(geometry.fontId, geometry.letterSpacing));
+  const auto* p = reinterpret_cast<const unsigned char*>(piece);
+  while (const uint32_t codepoint = utf8NextCodepoint(&p)) walk.before(codepoint);
+  p = reinterpret_cast<const unsigned char*>(next);
+  const int32_t spacingFP = walk.before(utf8NextCodepoint(&p));
+  return renderer.snapSpaceAdvance(geometry.fontId, geometry.scale.applySymmetric(spacingFP));
 }
 
 // The middle of a row, where the first selection starts: across the screen, or down it on a vertical page, whose rows
@@ -233,7 +247,7 @@ turnedframe::Rect readerBox(const bool vertical, const int readerWidth, const tu
 // drawTextVertical takes them.
 void drawPiece(const GfxRenderer& renderer, const int fontId, const int x, const int y, const char* text,
                const GlyphRun& glyphs, const EpdFontFamily::Style style, const TextScale scale, const uint8_t flags,
-               const bool black) {
+               const int8_t letterSpacing, const bool black) {
   if (glyphs.count != 0) {
     renderer.drawGlyphRun(fontId, x, y, glyphs, black, style, scale);
   } else if ((flags & DRAW_COMBINED) != 0) {
@@ -241,9 +255,10 @@ void drawPiece(const GfxRenderer& renderer, const int fontId, const int x, const
   } else if ((flags & DRAW_VERTICAL) != 0) {
     drawTextVertical(renderer, fontId, x, y, text, style, scale, columnMarksOf(flags), black);
   } else if (scale.isOne()) {
-    renderer.drawFormedText(fontId, x, y, text, black, style);
+    renderer.drawFormedText(fontId, x, y, text, black, style, renderer.letterSpacingFP(fontId, letterSpacing));
   } else {
-    renderer.drawFormedTextScaled(fontId, x, y, text, black, style, scale);
+    renderer.drawFormedTextScaled(fontId, x, y, text, black, style, scale,
+                                  renderer.letterSpacingFP(fontId, letterSpacing));
   }
 }
 
@@ -281,6 +296,9 @@ class LentLookupScratch {
     if (!dict_.isCompressed()) return;
     [[maybe_unused]] const char* where = "on the heap, no framebuffer to lend";  // for the log
     size_t size = 0;
+    // On C3, a standing lend (BLE remote) holds the secondary framebuffer while the reader is active;
+    // reclaim it so compressed .dict.dz lookups (36 KB inflate scratch) do not OOM on the general heap.
+    if (!renderer_.hasSecondaryBuffer()) renderer_.reclaimSecondaryBuffer();
     if (renderer_.hasSecondaryBuffer()) {
       RenderLock lock(activity_);
       renderer_.syncWriteBufferFromDisplayed();
@@ -387,12 +405,13 @@ void DictionaryWordSelectActivity::releaseWordArrays() {
 uint8_t DictionaryWordSelectActivity::internDrawStyle(const TextBlock::WordBox& geometry, const uint8_t flags) {
   for (size_t i = 0; i < drawStyles.size(); i++) {
     if (drawStyles[i].fontId == geometry.fontId && drawStyles[i].scale == geometry.scale &&
-        drawStyles[i].height == geometry.height && drawStyles[i].flags == flags) {
+        drawStyles[i].height == geometry.height && drawStyles[i].flags == flags &&
+        drawStyles[i].letterSpacing == geometry.letterSpacing) {
       return static_cast<uint8_t>(i);
     }
   }
   if (drawStyles.size() >= UINT8_MAX) return static_cast<uint8_t>(drawStyles.size() - 1);
-  drawStyles.push_back({geometry.scale, geometry.fontId, geometry.height, flags});
+  drawStyles.push_back({geometry.scale, geometry.fontId, geometry.height, flags, geometry.letterSpacing});
   return static_cast<uint8_t>(drawStyles.size() - 1);
 }
 
@@ -630,7 +649,10 @@ void DictionaryWordSelectActivity::extractWords() {
         }
 
         // The next piece starts where this one's pen ends.
-        if (partEnd < tokenLength) partX += pieceAdvance(renderer, geometry, part, flags);
+        if (partEnd < tokenLength) {
+          partX += pieceAdvance(renderer, geometry, part, flags) +
+                   spaceAfterPiece(renderer, geometry, part, tokenText + partEnd);
+        }
         partStart = partEnd;
       }
     }
@@ -1727,7 +1749,7 @@ bool DictionaryWordSelectActivity::drawHighlightWithSnapshot() {
                                   ? glyphFormOf(renderer, *activePage_, activeFontId_, piece.text)
                                   : GlyphRun{};
       drawPiece(renderer, drawStyle.fontId, piece.x, piece.y, text, glyphs, piece.style, drawStyle.scale,
-                drawStyle.flags, knownMissing);
+                drawStyle.flags, drawStyle.letterSpacing, knownMissing);
     }
   };
 

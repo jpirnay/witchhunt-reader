@@ -33,7 +33,11 @@ constexpr int64_t mulDivWide(const int32_t a, const int32_t b, const int32_t c) 
   const uint64_t ua = static_cast<uint64_t>(a < 0 ? -static_cast<int64_t>(a) : a);
   const uint64_t ub = static_cast<uint64_t>(b < 0 ? -static_cast<int64_t>(b) : b);
   const uint64_t uc = static_cast<uint64_t>(c < 0 ? -static_cast<int64_t>(c) : c);
-  const uint64_t d = uc > 0 ? (ua * ub + (uc >> 1)) / uc : 0x7FFFFFFFu;
+  const uint64_t n = ua * ub + (uc >> 1);
+  // A dividend of 32 bits, as most are, by one instruction: the C3 divides 64 bits in some 150.
+  const uint64_t d = uc == 0           ? 0x7FFFFFFFu
+                     : n <= UINT32_MAX ? static_cast<uint32_t>(n) / static_cast<uint32_t>(uc)
+                                       : n / uc;
   return negative ? -static_cast<int64_t>(d) : static_cast<int64_t>(d);
 }
 

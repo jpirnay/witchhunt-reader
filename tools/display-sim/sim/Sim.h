@@ -11,6 +11,9 @@
 //  C3 Overlay   after syncWriteBufferFromDisplayed() copied the secondary, the write buffer is the frame on glass.
 //  C4 Record    whenever the facade answers displayedFrame() != nullptr, that buffer is the frame on glass.
 //  C5 GrayLeft  (soft) after a B/W push, no pixel is left on a gray tone.
+//  Chip         a panel the chip scans and powers itself (the SDK's Model.h, ChipDriven: the T5S3 with SQUID): the
+//               driver did what that panel does not take, or panelNeedsChip() says no while it is at work or powered,
+//               which HalPowerManager's light sleep goes by.
 #pragma once
 #include <algorithm>
 #include <cassert>
@@ -90,7 +93,7 @@ inline std::vector<App> appsOfThisBuild() {
 }
 
 struct Violation {
-  enum class Kind { Glass, Baseline, Overlay, Record, GrayLeft };
+  enum class Kind { Glass, Baseline, Overlay, Record, GrayLeft, Chip };
   Kind kind;
   int pixels;
   int step;
@@ -108,6 +111,8 @@ inline const char* name(Violation::Kind k) {
       return "C4 displayed-frame record";
     case Violation::Kind::GrayLeft:
       return "C5 gray left";
+    case Violation::Kind::Chip:
+      return "chip-driven panel";
   }
   return "?";
 }
@@ -406,6 +411,27 @@ class Sim {
     d.finishDisplayAsync();
     settle("finishDisplayAsync", false);
   }
+  // main.cpp, powerOffPanelWhenIdle(): every pass of an idle loop asks for the power-off until the panel no longer
+  // needs the chip, which it does while it rests after some refreshes. Light sleep waits for the same answer. A refresh
+  // on its way out holds the loop off (ActivityManager::busyReason()); the render pass that started it collects it.
+  void idlePowerOff() {
+#if SIM_HAS_PANEL_NEEDS_CHIP
+    if (!m.chipDriven()) return;
+    if (d.isRefreshPending()) completeDisplay();
+    for (int pass = 0; pass < 200; ++pass) {
+      d.powerOffBetweenFrames();
+      settle("powerOffBetweenFrames", false);
+      if (!d.panelNeedsChip()) return;
+    }
+    flag(Violation::Kind::Chip, 0, "the idle loop never gets the panel off");
+#endif
+  }
+  // HalDisplay::beginPanelPowerOn, from ReaderUtils::powerPanelForTurn().
+  void beginPanelPowerOn() {
+    if (d.isRefreshPending()) return;
+    d.beginPowerOn();
+    settle("beginPowerOn", false);
+  }
   void completeDisplay() {
     d.completeDisplay();
     settle("completeDisplay", false);
@@ -429,12 +455,35 @@ class Sim {
         lsb[i] = uint8_t(edge & ((y & 1) ? 0xAA : 0x55));
       }
   }
+  // A dithered picture in the middle of page p, and its gray in the planes of p's text. The B/W pass draws a book's
+  // picture from its 1-bit cache, a dither of its own, and the gray pass replays the 4-level cache over it
+  // (ReaderImageMode.h), so a gray lies on white dots of the page as well as on black ones.
+  void addPicture(Bytes& p, Bytes& lsb, Bytes& msb, unsigned seed) const {
+    std::mt19937 r(seed * 2654435761u + 29);
+    for (int y = H / 4; y < H - H / 4; ++y)
+      for (int xb = WB / 4; xb < WB - WB / 4; ++xb) {
+        const size_t i = size_t(y) * WB + xb;
+        const uint8_t gray = uint8_t(r()), dark = uint8_t(r() & gray);
+        p[i] = uint8_t(r());
+        msb[i] = gray;
+        lsb[i] = dark;
+      }
+  }
   // GfxRenderer::renderGrayscalePlanesSequential (GfxRenderer.h:1045-1082) and abandonGrayscalePass (:994-1002).
   // abortAt: 0 = runs to the end, 1 = aborted before the LSB copy, 2 = aborted before the MSB copy.
   void grayPassSequential(int abortAt) {
     if (!fb() || !shownKnown) return;
     Bytes lsb, msb;
     grayPlanes(shown, lsb, msb);
+    grayPassWith(lsb, msb, abortAt);
+  }
+  // The same with the planes given, a picture's for one. `sent`: takes what the driver writes up to and with the gray
+  // refresh.
+  void grayPassWith(const Bytes& lsb, const Bytes& msb, int abortAt,
+                    std::vector<freeink::EpdBus::Write>* sent = nullptr) {
+    if (!fb() || !shownKnown) return;
+    feedPending();
+    sent_ = sent;
     clear(0x00);
     draw(lsb);
     if (abortAt == 1) return abandonGray();
@@ -448,10 +497,12 @@ class Sim {
     settle("copyGrayscaleMsbBuffers", false);
     d.displayGrayBuffer(turnOff);
     settle("displayGrayBuffer", false);
+    sent_ = nullptr;
     cleanupWithPrevious();
     checkGlass("gray pass", false);
   }
   void abandonGray() {
+    sent_ = nullptr;
     cleanupWithPrevious();
     checkGlass("gray pass abandoned", false);
   }
@@ -545,7 +596,10 @@ class Sim {
   // Feeds the model what the driver sent since the last call, judges the refreshes it ran, then the glass.
   void feedPending() {
     auto& bus = d._bus;
-    for (const auto& w : bus.writes) m.feed(w);
+    for (const auto& w : bus.writes) {
+      if (sent_) sent_->push_back(w);
+      m.feed(w);
+    }
     bus.writes.clear();
   }
   void settle(const char* where, bool pushedBw) {
@@ -578,10 +632,25 @@ class Sim {
       }
     }
     if (pushedBw && askedFast_ && !anyDiff && stats.clean > before) ++stats.promoted;
+    const bool ranRefresh = !m.events.empty();
     m.events.clear();
     stats.planeWrites = m.planeWrites;
     if (pushedBw) checkGlass(where, true);
     checkRecord(where);
+    checkChip(where, ranRefresh);
+  }
+  // After it the driver's own task gets a little further, as it does beside the loop on the device.
+  void checkChip(const char* where, bool ranRefresh) {
+    ChipDriven* const chip = m.chipDriven();
+    if (!chip) return;
+    for (const auto& what : chip->takeBreaches()) flag(Violation::Kind::Chip, 0, what + " (" + where + ")");
+#if SIM_HAS_PANEL_NEEDS_CHIP
+    if ((chip->working() || chip->powered()) && !d.panelNeedsChip())
+      flag(Violation::Kind::Chip, 0, std::string("panelNeedsChip() says no too early (") + where + ")");
+#endif
+    if (ranRefresh && chip->edges() >= 0 && chip->edges() != int(d.isInverted()))
+      flag(Violation::Kind::Chip, 0, std::string("edges driven for the other background (") + where + ")");
+    chip->step();
   }
   void checkGlass(const char* where, bool bwPush) {
     if (!shownKnown) return;
@@ -613,6 +682,7 @@ class Sim {
   unsigned framesShipped_ = 0;
   uint8_t pendingSettle_ = 0;
   bool askedFast_ = false;
+  std::vector<freeink::EpdBus::Write>* sent_ = nullptr;  // grayPassWith()'s
   bool arenaLent_ = false, standing_ = false;
   Bytes arena_;
 };

@@ -27,6 +27,9 @@ The shaping itself is the reference page `docs/text-shaping.md`.
 it, the one `NorFlash` interface they go through, and its backends, the `spiffs` partition and an image in PSRAM kept as
 a file on the card for a board without that partition.
 
+`font-weight.md` is the record of the Font Weight setting: what a step adds to an outline font, which characters keep
+their width, and what keeps the weights apart in the glyph store and the laid-out chapters.
+
 `software-clock.md` is the record of the clock of a board without a clock chip, the X4: why it ran minutes a day fast
 asleep, how it goes on over sleeps and restarts now, and the measurements behind it.
 
@@ -40,11 +43,11 @@ pictures, then everything else, with input above all. Section 3 holds the rules 
 framebuffers and for how long (`BuildPageGray.h`, `IndexingPopupGate.h`). Sections 2, 5 and 7 hold the findings,
 options and decisions behind #808-#823. `docs/background-rendering.md` describes the passes as they run.
 
-`reader-bars.md` is the record of the reader bars (#747-#764): why they exist, their tabs and the Layout sheet, where
-the sheet does not fit (the Murphy held sideways), the book laid out live under the bars with the C3s' deferred font
+`reader-bars.md` is the record of the reader bars (#747-#764): why they exist, their tabs and the Layout sheet on two of
+them, what the Murphy's small screen changes, the book laid out live under the bars with the C3s' deferred font
 change and its heap figures, and the profiling that cut the wait for a layout change.
 
-`layout-preview.md` is the record of how a change on the Layout tab shows: the page on screen laid out alone from its
+`layout-preview.md` is the record of how a change on the Layout sheet shows: the page on screen laid out alone from its
 place in the chapter's XHTML, the bars folded to the row pressed, the chapter laid out anew behind it, which of
 its pages the one on screen then stands for, and where a page laid out alone differs from the chapter's own.
 
@@ -66,6 +69,10 @@ drift model, `ByteSize`/`FixedDecimal`/`WeatherUnits`), the format bumps, what s
 `scripts/lto_link.py`): how the flags reach each source and the link, what it saved per env and in the C3's MMU
 window, the device runs against master, and the traps: `--wrap` and the libraries kept out for it, IRAM, the float
 check, renamed and inlined symbols, stack depth and `-fconserve-stack`, the map file.
+
+`large-outlines.md` is the record of the outline stream (`lib/EpdFont/ttf/TtfOutlineStream.cpp`): how the TrueType
+engine draws a glyph with more points than its scratch arrays hold without holding it, what that costs, and why it is not
+the way for every glyph.
 
 `stem-fitter.md` is the record of the stem fitter (`lib/EpdFont/ttf/TtfStemFit.cpp`), the TrueType engine's own grid
 fit in place of FreeType's auto-hinter: why, the algorithm step by step (code cites it as "design 2.N"), where it sits

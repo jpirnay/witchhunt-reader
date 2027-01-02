@@ -229,10 +229,13 @@ Section::BuildParams buildParams(const Profile& profile, const uint8_t bodySizeP
   p.lineHeightEmPx = profile.lineHeightEmPx;
   p.extraParagraphSpacing = profile.extraParagraphSpacing;
   p.paragraphIndent = profile.paragraphIndent;
+  p.textSpacing = profile.textSpacing;
   p.paragraphAlignment = profile.paragraphAlignment;
   p.viewportWidth = profile.viewportWidth;
   p.viewportHeight = profile.viewportHeight;
   p.hyphenationEnabled = profile.hyphenationEnabled;
+  p.widowOrphanControl = profile.widowOrphanControl;
+  p.pageFill = profile.pageFill;
   p.fontSizeNormalization = profile.fontSizeNormalization;
   p.embeddedStyle = profile.embeddedStyle;
   p.bodySizePct = bodySizePct;

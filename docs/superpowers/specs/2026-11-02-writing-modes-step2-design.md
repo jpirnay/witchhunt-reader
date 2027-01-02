@@ -290,10 +290,10 @@ region, the `ClipSelectionActivity` change, and the tests `flash_blob_cache` and
       without the features, the mark placement and legacy `kern` that `fallback_position` gives a font without GPOS, and
       Syriac. Their pauses stay, so the stages are HarfBuzz's. Mongolian, N'Ko and Phags-pa are shaped by USE in
       HarfBuzz 14.5, not by this shaper.
-12. **A face re-pointed when its mapping moves** (the controller's call). `mapStyle` is not stable across calls in
-    flash mode: flash-mode blocks map one at a time, and the pointer stays valid only until another flash-mode style
-    is mapped (`FlashGlyphStore.h`, `mapStyle`). So a build that shapes regular and bold words in turn sees each
-    style's block move. SD-mode blocks are mapped together at open and do not move.
+12. **A face re-pointed when its mapping moves** (the controller's call). `mapStyle` is not stable across calls: the
+    style blocks map one at a time, and the pointer stays valid only until another style is mapped
+    (`FlashGlyphStore.h`, `mapStyle`). So a build that shapes regular and bold words in turn sees each style's block
+    move. (SD-mode blocks were mapped together at open and did not move until 2027-01.)
     - `ot::Face` gains a re-point: given the old and the new base of the mapping, it moves every `Table` view and the
       `CPac` filter records by the difference, without the cmap search or `initFilters`' validation (the bytes are the
       same, already validated by the first `init`). A plan points at its face's filter records, not into the font, so

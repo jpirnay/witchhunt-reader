@@ -674,18 +674,31 @@ TEST(SaxParser, VoidTagRepairIgnoresGreaterThanInAttributeValue) {
   EXPECT_TRUE(sawBrEnd);
 }
 
-TEST(SaxParser, UnclosedNonVoidElementStillFails) {
+TEST(SaxParser, AnUnclosedNonVoidElementKeepsItsContent) {
   // Repair is scoped to known HTML void elements; an unrelated unclosed
-  // element (<span>) must continue to be a genuine parse error.
+  // element (<span>) is not self-closed: it holds what follows, and ends with
+  // the element around it. With Errors::Stop it is a genuine parse error.
   const char* xml = "<p>Hello<span>World</p>";
+  const auto* bytes = reinterpret_cast<const uint8_t*>(xml);
 
   Collector c;
   SaxParser p;
   ASSERT_TRUE(p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr, /*htmlVoidTagRepair=*/true));
+  EXPECT_TRUE(p.feed(bytes, strlen(xml)));
+  EXPECT_TRUE(p.finalize());
+  EXPECT_EQ(p.truncationFlags(), static_cast<uint32_t>(SaxParser::kMarkupRepaired));
+  ASSERT_EQ(c.events.size(), 6u);
+  EXPECT_EQ(c.events[2].name, "span");
+  EXPECT_EQ(c.events[3].text, "World");
+  EXPECT_EQ(c.events[4].type, Event::Type::End);
+  EXPECT_EQ(c.events[4].name, "span");
+  EXPECT_EQ(c.events[5].name, "p");
 
-  const auto* bytes = reinterpret_cast<const uint8_t*>(xml);
-  p.feed(bytes, strlen(xml));
-  EXPECT_FALSE(p.finalize());
+  SaxParser strict;
+  ASSERT_TRUE(strict.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr,
+                          /*htmlVoidTagRepair=*/true, SaxParser::Profile::Full, SaxParser::Errors::Stop));
+  strict.feed(bytes, strlen(xml));
+  EXPECT_FALSE(strict.finalize());
 }
 
 TEST(SaxParser, UnclosedVoidTagSplitAcrossChunks) {
@@ -986,26 +999,37 @@ TEST(SaxParser, TrailingDataInASeparateFeedIsIgnored) {
   EXPECT_EQ(c.events.size(), eventsAtRootClose);  // no callbacks after the root closed
 }
 
-TEST(SaxParser, MalformedMarkupBeforeRootCloseStillFails) {
+TEST(SaxParser, MalformedMarkupBeforeRootCloseIsNoTrailingData) {
   // The tolerance must not swallow a real error inside the document: the same
-  // class of syntax error one tag earlier is corruption, not trailing junk.
-  const char* xml = "<html><body>hello</body></wrong></html>";
+  // class of syntax error one tag earlier is corruption, not trailing junk. What
+  // follows it is still read, and with Errors::Stop it fails the parse.
+  const char* xml = "<html><body>hello</body></wrong><p>after</p></html>";
 
   Collector c;
   SaxParser p;
   ASSERT_TRUE(p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr, /*htmlVoidTagRepair=*/true));
+  EXPECT_TRUE(p.feed(reinterpret_cast<const uint8_t*>(xml), strlen(xml)));
+  EXPECT_TRUE(p.finalize());
+  EXPECT_FALSE(p.isStopped());
+  EXPECT_EQ(p.truncationFlags(), static_cast<uint32_t>(SaxParser::kMarkupRepaired));
+  ASSERT_EQ(c.events.size(), 8u);
+  EXPECT_EQ(c.events[5].text, "after");
 
-  EXPECT_FALSE(p.feed(reinterpret_cast<const uint8_t*>(xml), strlen(xml)));
-  EXPECT_STRNE(p.errorString(), "");
+  SaxParser strict;
+  ASSERT_TRUE(strict.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr,
+                          /*htmlVoidTagRepair=*/true, SaxParser::Profile::Full, SaxParser::Errors::Stop));
+  EXPECT_FALSE(strict.feed(reinterpret_cast<const uint8_t*>(xml), strlen(xml)));
+  EXPECT_STRNE(strict.errorString(), "");
 }
 
-// The text between the last tag and the error is good, and nothing else reports it: the parser has stopped.
+// The text between the last tag and an error that ends the parse is good, and nothing else reports it.
 TEST(SaxParser, TextBeforeAnErrorIsReported) {
   const char* xml = "<html><p>one</p><p>two words</oops> three</p></html>";
 
   Collector c;
   SaxParser p;
-  ASSERT_TRUE(p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr, /*htmlVoidTagRepair=*/true));
+  ASSERT_TRUE(p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr, /*htmlVoidTagRepair=*/true,
+                     SaxParser::Profile::Full, SaxParser::Errors::Stop));
 
   EXPECT_FALSE(p.feed(reinterpret_cast<const uint8_t*>(xml), strlen(xml)));
   std::string text;
@@ -1041,7 +1065,8 @@ TEST(SaxParser, AStartTagBeforeAnErrorOrTheEndIsReported) {
     for (const size_t step : {strlen(xml), size_t{1}}) {
       std::string started;
       SaxParser p;
-      ASSERT_TRUE(p.init(&started, onStart, nullptr, nullptr, nullptr, /*htmlVoidTagRepair=*/true));
+      ASSERT_TRUE(p.init(&started, onStart, nullptr, nullptr, nullptr, /*htmlVoidTagRepair=*/true,
+                         SaxParser::Profile::Full, SaxParser::Errors::Stop));
       bool good = true;
       for (size_t at = 0; good && at < strlen(xml); at += step) {
         good = p.feed(reinterpret_cast<const uint8_t*>(xml) + at, step);
@@ -1053,16 +1078,19 @@ TEST(SaxParser, AStartTagBeforeAnErrorOrTheEndIsReported) {
 }
 
 TEST(SaxParser, SiblingAfterRootCloseIsIgnoredNotParsed) {
-  // A well-formed-looking second root is still past the end of the document.
-  // yxml rejects it; we stop there rather than failing the whole parse.
+  // A well-formed-looking second root is still past the end of an XML document.
+  // yxml rejects it; we stop there rather than failing the whole parse. An HTML
+  // document goes on: MarkupErrorTest, AnHtmlDocumentGoesOnBehindItsRoot.
   const char* xml = "<html><body>hi</body></html><html><body>ignored</body></html>";
 
   Collector c;
   SaxParser p;
-  ASSERT_TRUE(p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr, /*htmlVoidTagRepair=*/true));
+  ASSERT_TRUE(
+      p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr, /*htmlVoidTagRepair=*/false));
 
   EXPECT_TRUE(p.feed(reinterpret_cast<const uint8_t*>(xml), strlen(xml)));
   EXPECT_TRUE(p.finalize());
+  EXPECT_TRUE(p.isStopped());
   for (const auto& e : c.events) {
     EXPECT_NE(e.text, "ignored");
   }
@@ -1090,14 +1118,22 @@ TEST(SaxParser, DeepNestingDoesNotLatchRootClosedEarly) {
   constexpr int kDeep = 64;  // <r> plus this many: deeper than the element-name stack
   for (int i = 0; i < kDeep; ++i) xml += "<d>";
   for (int i = 0; i < kDeep; ++i) xml += "</d>";
-  xml += "</wrong>";  // corruption INSIDE <r>, must still fail
-  xml += "</r>";
+  xml += "</wrong>";  // corruption INSIDE <r>: read past, and no trailing data
+  xml += "<e/></r>";
 
   Collector c;
   SaxParser p;
   ASSERT_TRUE(p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar));
+  EXPECT_TRUE(p.feed(reinterpret_cast<const uint8_t*>(xml.data()), xml.size()));
+  EXPECT_TRUE(p.finalize());
+  EXPECT_EQ(p.truncationFlags(), static_cast<uint32_t>(SaxParser::kMarkupRepaired | SaxParser::kTruncMaxDepth));
+  ASSERT_GE(c.events.size(), 3u);
+  EXPECT_EQ(c.events[c.events.size() - 3].name, "e");
 
-  EXPECT_FALSE(p.feed(reinterpret_cast<const uint8_t*>(xml.data()), xml.size()));
+  SaxParser strict;
+  ASSERT_TRUE(strict.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr,
+                          /*htmlVoidTagRepair=*/false, SaxParser::Profile::Full, SaxParser::Errors::Stop));
+  EXPECT_FALSE(strict.feed(reinterpret_cast<const uint8_t*>(xml.data()), xml.size()));
 }
 
 // ---------------------------------------------------------------------------
@@ -1491,14 +1527,15 @@ TEST(SaxParser, AnHtmlDocumentsNamesComeInSmallLetters) {
 
 TEST(SaxParser, AnHtmlEndTagClosesItsElementInEitherCase) {
   EXPECT_EQ(namesOf("<html><P>a</p><p>b</P><Div>c</dIV></HTML>", true), "<html><p>a</p><p>b</p><div>c</div></html>");
-  EXPECT_EQ(namesOf("<html><P>a</Q></html>", true), "<html><p>a!error");
+  EXPECT_EQ(namesOf("<html><P>a</Q>b</html>", true), "<html><p>ab</p></html>") << "another name ends nothing";
 }
 
 // XML names are case-sensitive, and the strict parsers' documents (OPF, NCX, OPDS) hold camelCase ones.
 TEST(SaxParser, AStrictDocumentsNamesKeepTheirCase) {
   EXPECT_EQ(namesOf("<ncx><navPoint playOrder=\"1\">x</navPoint></ncx>", false),
             "<ncx><navPoint playOrder=1>x</navPoint></ncx>");
-  EXPECT_EQ(namesOf("<ncx><navPoint>x</navpoint></ncx>", false), "<ncx><navPoint>x!error");
+  EXPECT_EQ(namesOf("<ncx><navPoint>x</navpoint>y</navPoint></ncx>", false), "<ncx><navPoint>xy</navPoint></ncx>")
+      << "the end tag of another element";
 }
 
 TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacks) {
@@ -1544,6 +1581,19 @@ TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacks) {
       {"capitals",
        "<HTML><Body CLASS='a B' xLink:Href=\"C#D\">One<BR>Two<P ID='X'>Three</p><mY-Tag9>Four</My-tAG9></BODY></html>"},
       {"capitals, end tag other", "<HTML><P>t</Q></HTML>"},
+      {"end tags crossed", "<html><body><p>a <b>b <i>c</b> d</i></p><div>e</body></html>"},
+      {"end tags missing", "<html><body><div><p>a</p>\n"},
+      {"end tags that are none", "<html><p>a</>b</ p>c</p,>d</br>e</html>"},
+      {"attributes without quotes",
+       "<html><p class=a id=b&c/d x = 'e'f=g>h<img src=i/>j<td nowrap k>l</td></p></html>"},
+      {"quote missing", "<html><p class=\"a>" + std::string(700, 'b') + "\n&amp; <i>c</i></p><p id='d>It's</p></html>"},
+      {"quote missing, no room", "<html><p class=\"a>" + longText + longText + longText + "</p><p>b</p></html>"},
+      {"lt in text", "<html><p>a < b<c, d<&amp;<br <b>e</b></p></html>"},
+      {"comments", "<html><p>a<!-- b -- c --->d<!e>f<? g>h<?xml i?>j</p></html>"},
+      {"frame broken",
+       "x\xEF\xBB<?xml version=1?><!DOCTYPE a '><html><head><title>b<body><p>c<![if d]>e</html></x> f<p>g"},
+      {"end tags left out",
+       "<p>a<p>b<p>c<p>d<ul><li>e<li>f</ul><table><tr><td>g<td>h<tr><td>i</table><dl><dt>j<dd>k</dl>"},
   };
   const std::vector<TraceSetup> setups = everySetup();
   for (const auto& [name, doc] : docs) expectEveryFeedTracesAlike(name, doc, setups);
@@ -1563,4 +1613,76 @@ TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacksForRealBooks) {
     stopping.stopAtChar = 40;
     expectEveryFeedTracesAlike(file, doc, {chapter, strict, stopping});
   }
+}
+
+// ---------------------------------------------------------------------------
+// reportSource()
+// ---------------------------------------------------------------------------
+
+namespace {
+// The callbacks in one line: text as it comes, "<a" and ">" for elements, "{&nbsp;}" from the default callback, and
+// what reportSource() adds: "{+5}" before a character the source writes as a reference, "{!}" where a comment or a
+// CDATA section begins or ends and "{?}" at an instruction.
+std::string flatTrace(const std::string& doc, const size_t feed, const bool reported) {
+  std::string out;
+  SaxParser p;
+  EXPECT_TRUE(p.init(
+      &out, [](void* ud, const char* name, const char**) { *static_cast<std::string*>(ud) += std::string("<") + name; },
+      [](void* ud, const char*) { *static_cast<std::string*>(ud) += ">"; },
+      [](void* ud, const char* s, int len) { static_cast<std::string*>(ud)->append(s, len); },
+      [](void* ud, const char* s, int len) { *static_cast<std::string*>(ud) += "{" + std::string(s, len) + "}"; },
+      /*htmlVoidTagRepair=*/true, SaxParser::Profile::Lean));
+  if (reported) {
+    p.reportSource([](void* ud, uint32_t more) { *static_cast<std::string*>(ud) += "{+" + std::to_string(more) + "}"; },
+                   [](void* ud, bool instruction) { *static_cast<std::string*>(ud) += instruction ? "{?}" : "{!}"; });
+  }
+  for (size_t i = 0; i < doc.size(); i += feed) {
+    EXPECT_TRUE(p.feed(reinterpret_cast<const uint8_t*>(doc.data()) + i, std::min(feed, doc.size() - i)));
+  }
+  EXPECT_TRUE(p.finalize());
+  return out;
+}
+}  // namespace
+
+// Past an error of the markup the text and what is reported of it still tell where a KOReader position is.
+TEST(SaxParser, ReportsTheSourceBehindAnErrorOfTheMarkup) {
+  const std::string doc =
+      "<r>a<b x='1<!--2' y='<?3'>c</b>d 5 < 6 &amp; 7<!x>e</i>f<!-- -- -->g<b x=1<!--h-->i</b>j&#233;</r>";
+  for (size_t feed = 1; feed <= doc.size(); ++feed) {
+    EXPECT_EQ(flatTrace(doc, feed, false), "<ra<bc>d 5 < 6 & 7efg<bi>j\xC3\xA9>") << feed;
+    EXPECT_EQ(flatTrace(doc, feed, true), "<ra<bc>d 5 < 6 {+4}& 7{!}ef{!}{!}g<b{!}i>j{+5}\xC3\xA9>") << feed;
+  }
+  // A file without its last end tags is as whole as it is for who does not ask for this (finalize() in flatTrace).
+  const std::string noEnd = "<html><body><p>a</p>\r\n<!-- b -->\r\n";
+  for (size_t feed = 1; feed <= noEnd.size(); ++feed) {
+    EXPECT_EQ(flatTrace(noEnd, feed, true), "<html<body<pa>\n\r{!}{!}\n\r>>") << feed;
+  }
+}
+
+TEST(SaxParser, ReportsWhatTheTextDoesNotShowOfTheSource) {
+  const std::string doc =
+      "<r\r\na='&#233;\r\n'>&#233;a&#x2014;&amp;b&nbsp;c&#60;\r\nd\re\n\r\n<!-- \r\n&#233; --><![CDATA[f\r\n&amp;]]>"
+      "<br>\r\n&bogus; &#xZ; g & h</r>\r\n";
+  for (size_t feed = 1; feed <= doc.size(); ++feed) {
+    EXPECT_EQ(flatTrace(doc, feed, false),
+              "<r\xC3\xA9"
+              "a\xE2\x80\x94&b{&nbsp;}c<\nd\ne\n\nf\n&amp;<br>\n{&bogus;} &#xZ; g & h>")
+        << feed;
+    EXPECT_EQ(flatTrace(doc, feed, true),
+              "<r{+5}\xC3\xA9"
+              "a{+7}\xE2\x80\x94{+4}&b{&nbsp;}c{+4}<\n\rd\ne\n\n\r{!}{!}{!}f\n\r&amp;{!}<br>\n\r{&bogus;} &#xZ; g & h>")
+        << feed;
+  }
+  // Between texts, in an element's start, right after an element that needs no end tag, and where the reader of an '&'
+  // or of an end tag holds bytes back. Not for what looks like one inside another.
+  const std::string breaks =
+      "<?xml version='1.0'?><r><!-- <?a?> <! > -->a<?pb n=\"1>2\"?>b<br><!--x--><p><![CDATA[<!--]]]]>c&d<!---->!</p> "
+      "> ?</r>";
+  for (size_t feed = 1; feed <= breaks.size(); ++feed) {
+    EXPECT_EQ(flatTrace(breaks, feed, false), "<rab<br><p<!--]]c&d!> > ?>") << feed;
+    EXPECT_EQ(flatTrace(breaks, feed, true), "{?}<r{!}{!}a{?}b<br>{!}{!}<p{!}<!--]]{!}c&d{!}{!}!> > ?>") << feed;
+  }
+  // The '\r' finds the text buffer full.
+  const std::string line(255, 'x');
+  EXPECT_EQ(flatTrace("<r>" + line + "\r\ny</r>", 7, true), "<r" + line + "\n\ry>");
 }

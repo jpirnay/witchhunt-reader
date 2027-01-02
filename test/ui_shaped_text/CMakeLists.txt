@@ -6,6 +6,8 @@ enable_language(C)
 # compressed faces (none here, but linked), with font_group_stream's uzlib_font_ring and Arduino.h.
 add_executable(UiShapedTextTest
   UiShapedTextTest.cpp
+  PlainPenTest.cpp
+  ScaledPenTest.cpp
   ${REPO_ROOT}/lib/GfxRenderer/UiShapedText.cpp
   ${REPO_ROOT}/lib/EpdFont/EpdFont.cpp
   ${REPO_ROOT}/lib/EpdFont/EpdFontFamily.cpp

@@ -3,6 +3,7 @@
 #include <BoardConfig.h>
 #include <Epub/LineSpacing.h>
 #include <Epub/ParagraphIndent.h>
+#include <Epub/TextSpacing.h>
 #include <HalCapabilities.h>
 #include <HalDisplay.h>
 #include <HalFrontlight.h>
@@ -338,6 +339,12 @@ inline void buildSettings(const RowSink& emit) {
            "textDarkness", StrId::STR_CAT_READER)
            .withSubmenu(StrId::STR_MENU_READER_FONT)
            .withSelectorActivity());
+  // Offered whatever the family above is: a book's own fonts take it too, and a book can have a family of its own.
+  emit(SettingInfo::Enum(StrId::STR_FONT_WEIGHT, &CrossPointSettings::fontWeight, {StrId::STR_NORMAL}, "fontWeight",
+                         StrId::STR_CAT_READER)
+           .withLiteralOptions(heavierFontWeightLabel, kHeavierFontWeights)
+           .withSubmenu(StrId::STR_MENU_READER_FONT)
+           .withSelectorActivity());
   // The rest of the font section, still under its heading: no subcategory of its own. On the device Font Manager
   // goes in above it (SettingsActivity::onEnter, at the first row past the font submenu).
   //
@@ -368,6 +375,7 @@ inline void buildSettings(const RowSink& emit) {
                            StrId::STR_CAT_READER));
   emit(SettingInfo::Toggle(StrId::STR_WIDOW_ORPHAN_CONTROL, &CrossPointSettings::widowOrphanControl,
                            "widowOrphanControl", StrId::STR_CAT_READER));
+  emit(SettingInfo::Toggle(StrId::STR_PAGE_FILL, &CrossPointSettings::pageFill, "pageFill", StrId::STR_CAT_READER));
   // Which StarDict dictionary word lookup uses. An Action rather than an Enum:
   // the options are folders discovered on the SD card at open time, not a fixed
   // list, so the picker has to scan.
@@ -407,6 +415,17 @@ inline void buildSettings(const RowSink& emit) {
   emit(SettingInfo::Enum(StrId::STR_PARAGRAPH_INDENT, &CrossPointSettings::paragraphIndent,
                          {StrId::STR_NONE_OPT, StrId::STR_BOOK_S_STYLE}, "paragraphIndent", StrId::STR_CAT_READER)
            .withLiteralOptions(paragraphIndentSizeLabel, kParagraphIndentFixedSteps - 1, 1)
+           .withSubmenu(StrId::STR_MENU_READER_SPACING)
+           .withSelectorActivity());
+  // Numbers alone: percent of the font's space, and ems. The two rows and their ranges are CrossInk's.
+  emit(SettingInfo::Enum(StrId::STR_WORD_SPACING, &CrossPointSettings::wordSpacing, {}, "wordSpacing",
+                         StrId::STR_CAT_READER)
+           .withLiteralOptions(wordSpacingLabel, kWordSpacingSteps, 0)
+           .withSubmenu(StrId::STR_MENU_READER_SPACING)
+           .withSelectorActivity());
+  emit(SettingInfo::Enum(StrId::STR_CHARACTER_SPACING, &CrossPointSettings::characterSpacing, {}, "characterSpacing",
+                         StrId::STR_CAT_READER)
+           .withLiteralOptions(letterSpacingLabel, kLetterSpacingSteps, 0)
            .withSubmenu(StrId::STR_MENU_READER_SPACING)
            .withSelectorActivity());
 

@@ -7,16 +7,16 @@
 #include <utility>
 
 namespace {
-// Returns the length of href after trimming trailing slashes.
-size_t trimmedHrefLength(const char* href) {
-  size_t len = strlen(href);
-  while (len > 0 && href[len - 1] == '/') {
-    len--;
+// Returns href with any query/fragment and trailing slashes stripped so suffix checks match
+// URLs like `/books/123.kepub.epub?raw=1`, `/opds/book/123/kepub/?token=abc`, or `/book.xtc?raw`.
+std::string_view trimmedHrefView(const char* href) {
+  std::string_view view{href};
+  view = view.substr(0, view.find_first_of("?#"));
+  while (!view.empty() && view.back() == '/') {
+    view.remove_suffix(1);
   }
-  return len;
+  return view;
 }
-
-std::string_view trimmedHrefView(const char* href) { return std::string_view{href, trimmedHrefLength(href)}; }
 
 // What a file name says about a download whose link names no format. Longer suffixes first.
 struct NamedFormat {

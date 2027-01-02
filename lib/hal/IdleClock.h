@@ -27,7 +27,15 @@ struct Now {
 //
 // Wi-Fi keeps the full clock on every board: whoever has it up is transferring or shaking hands, partly on tasks that
 // hold no Lock (the KOReader sync worker). A Bluetooth remote stays linked for as long as someone reads, and needs the
-// bus clock only.
+// 80 MHz APB bus clock only: PSRAM boards wait at 80 MHz anyway, and non-PSRAM boards (C3) drop from 160 to 80 MHz
+// instead of staying at full speed.
+constexpr int waitMhz(const bool hasPsram, const bool hostRunsWaveform, const Now& now) {
+  if (now.wifi) return 0;
+  if (hostRunsWaveform && now.refreshPending) return 0;
+  if (now.bleRadio) return BUS_CLOCK_FLOOR_MHZ;
+  return lowMhz(hasPsram);
+}
+
 constexpr bool mayLower(const int mhz, const bool hostRunsWaveform, const Now& now) {
   if (now.wifi) return false;
   if (now.bleRadio && !keepsBusClock(mhz)) return false;

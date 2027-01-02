@@ -283,6 +283,9 @@ std::optional<EpubNavigationTarget::PlaceToSave> EpubNavigationTarget::placeToSa
       break;
     }
     case Kind::Anchor:
+      // The record has no place for the id either. Only a synced one comes with a share.
+      if (fallbackShare) return PlaceToSave{partsOf(*fallbackShare), kParts};
+      break;
     case Kind::TocIndex:
     case Kind::VisibleOffset:  // awaitedText()
       break;
@@ -312,7 +315,9 @@ uint8_t EpubNavigationTarget::percentToSave(const Epub& epub, const int spineInd
 
 EpubNavigationTarget EpubNavigationTarget::makeSynced(const CrossPointPosition& remote) {
   EpubNavigationTarget t;
-  if (remote.hasVisibleTextOffset) {
+  if (!remote.anchor.empty()) {
+    t = makeAnchor(FsHelpers::placeName(remote.anchor), remote.pageNumber);  // as for a link (makeOfLink)
+  } else if (remote.hasVisibleTextOffset) {
     t = makeVisibleOffset(remote.visibleTextOffset, remote.pageNumber);
   } else if (remote.hasListItemIndex) {
     t = makeListItem(remote.listItemIndex, remote.pageNumber);

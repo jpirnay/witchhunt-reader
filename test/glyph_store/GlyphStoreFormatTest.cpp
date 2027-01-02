@@ -47,6 +47,17 @@ TEST(GlyphStoreFormat, AFaceIsItsFamilyAndItsSize) {
   EXPECT_NE(faceOf(0, 29 << 6), faceOf(1, 29 << 6));
 }
 
+TEST(GlyphStoreFormat, AFaceAtAnotherWeightIsAnotherFace) {
+  // Step 0 is what a store written before the steps holds (family << 24 | ppem), and a step's bits reach neither part.
+  EXPECT_EQ(0x03000740u, faceOf(3, 29 << 6));
+  EXPECT_EQ(0x03000740u, faceOf(3, 29 << 6, 0));
+  EXPECT_EQ(0x03020740u, faceOf(3, 29 << 6, 2));
+  const uint32_t last = faceOf(kMaxStyles - 1, 120 << 6, 3);
+  EXPECT_EQ(static_cast<uint32_t>(kMaxStyles - 1), last >> 24);
+  EXPECT_EQ(120u << 6, last & 0xFFFFu);
+  EXPECT_NE(kErased, last);
+}
+
 TEST(GlyphStoreFormat, APairStyleIsItsFamilyAndItsStyle) {
   EXPECT_EQ(3u, pairStyle(0, 3));  // the first family's pairs are its styles
   EXPECT_EQ(4u, pairStyle(1, 0));
@@ -121,7 +132,7 @@ TEST(GlyphStorePlan, LatinFlashModeFillsThePartition) {
 }
 
 TEST(GlyphStorePlan, CjkSdModeGetsTheLargestLog) {
-  // One style whose copied tables take 7 pages. They stay mapped, so they count against the budget.
+  // One style whose copied tables take 7 pages.
   Layout layout{};
   ASSERT_TRUE(planLayout(input(kModeSd, 1, 430000), layout));
   const Geometry& g = layout.geometry;
@@ -205,10 +216,10 @@ TEST(GlyphStorePlan, AFamilySetMapsItsLargestStyleNotTheirSum) {
   EXPECT_EQ(kX3UsableBytes, layout.geometry.logOffset + layout.geometry.logSize);
 }
 
-TEST(GlyphStorePlan, AMixedSetMapsItsLargestFlashStyleAndEverySdModeBlock) {
+TEST(GlyphStorePlan, AMixedSetMapsItsLargestStyleWhateverItsMode) {
   // A large Latin body in flash mode (four styles of 7 pages) and three accent families in SD mode (tables of
-  // 3, 3 and 2 pages): the flash-mode styles map one at a time, the SD-mode blocks together.
-  PlanInput in = input(kModeFlash, 7, 450048, 32);
+  // 3, 3 and 2 pages): one of the seven is mapped at a time.
+  PlanInput in = input(kModeFlash, 7, 450048, 24);
   for (const uint8_t s : {4, 5, 6}) in.styleMode[s] = kModeSd;
   in.styleBytes[4] = in.styleBytes[5] = 176176;
   in.styleBytes[6] = 100000;
@@ -219,19 +230,37 @@ TEST(GlyphStorePlan, AMixedSetMapsItsLargestFlashStyleAndEverySdModeBlock) {
   EXPECT_EQ(65536u + 4 * 7 * 65536u, layout.styleOffset[4]);
   EXPECT_EQ(layout.styleOffset[4] + 3 * 65536u, layout.styleOffset[5]);
   EXPECT_EQ(layout.styleOffset[5] + 3 * 65536u, layout.styleOffset[6]);
-  // The budget leaves 32 - 7 - 8 - 2 = 15 pages for the index, the pairs and the log (the partition 16): 2 + 1 + 12.
+  // The budget leaves 24 - 7 - 2 = 15 pages for the index, the pairs and the log (the partition 16): 2 + 1 + 12.
   EXPECT_EQ(2 * kSlotsPerPage, layout.geometry.indexSlots);
   EXPECT_EQ(12 * 65536u, layout.geometry.logSize);
+  // An accent whose tables take 9 pages is the largest now.
+  in.styleBytes[6] = 9 * 65536;
+  in.usableBytes += 7 * 65536;
+  ASSERT_TRUE(planLayout(in, layout));
+  EXPECT_EQ(2 * kSlotsPerPage, layout.geometry.indexSlots);
+  EXPECT_EQ(10 * 65536u, layout.geometry.logSize);
 }
 
-TEST(GlyphStorePlan, AnSdModeBlockBeforeAFlashModeBlockIsRefused) {
+TEST(GlyphStorePlan, FourCjkStylesOnTheCardFit) {
+  // A Chinese family of four full styles, 8 pages of tables each (discussion #1317), on the X3: 46 pages of font area,
+  // 30 mapping pages free and 4 asked for by a hyphenation trie. Mapped together the tables alone would take 32.
+  PlanInput in = input(kModeSd, 4, 8 * 65536, 30);
+  in.usableBytes = 46 * 65536;
+  in.reservedMapPages = 4;
+  Layout layout{};
+  ASSERT_TRUE(planLayout(in, layout));
+  EXPECT_EQ(11 * 65536u, layout.geometry.logSize);  // what the partition leaves
+  // Its regular and bold alone: the budget is the limit.
+  in.styleCount = 2;
+  ASSERT_TRUE(planLayout(in, layout));
+  EXPECT_EQ(14 * 65536u, layout.geometry.logSize);
+}
+
+TEST(GlyphStorePlan, AStyleOfAnUnknownModeIsRefused) {
   PlanInput in = input(kModeFlash, 2, 100000);
-  in.styleMode[0] = kModeSd;
+  in.styleMode[1] = kModeSd + 1;
   Layout layout{};
   EXPECT_FALSE(planLayout(in, layout));
-  in.styleMode[0] = kModeFlash;
-  in.styleMode[1] = kModeSd;
-  EXPECT_TRUE(planLayout(in, layout));
 }
 
 TEST(GlyphStorePlan, TheIndexExpectsTheBodysRecords) {

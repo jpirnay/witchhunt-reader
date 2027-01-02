@@ -216,7 +216,7 @@ class SdBlock {
 /// True when the glyph store can install a family with these styles: in flash mode, every style's block
 /// (`fileBytes`, FileProbe::flashBytes: the file and its CPac room) copied into a font area of `usableBytes`, with the
 /// largest style, the index and a minimal log mapped within `freeMapPages`; else in SD mode, every style's tables
-/// (`sdBytes`, FileProbe::sdBytes) copied and mapped together (glyphstore::planLayout). When flash mode does not fit,
+/// (`sdBytes`, FileProbe::sdBytes) copied, the largest mapped (glyphstore::planLayout). When flash mode does not fit,
 /// every style can have a block and one's size is kSdBytesUnknown, true: the load plans the blocks again and decides.
 bool fitsStore(const uint32_t* fileBytes, const uint32_t* sdBytes, uint8_t count, uint32_t usableBytes,
                uint32_t freeMapPages);
@@ -224,7 +224,8 @@ bool fitsStore(const uint32_t* fileBytes, const uint32_t* sdBytes, uint8_t count
 /// Bump whenever the engine's output changes for the same font (the rasterizer, the 150 dpi sizing, the 2-bit
 /// thresholds) in a way that changes metrics or layout: the identity changes with it, so every installed store is
 /// rebuilt, and with the font IDs every laid-out section. A change to the pixels alone goes into the set identity
-/// instead (setIdentity(): the stem fitter's kStemFitVersion), which rebuilds the stores and keeps the sections.
+/// instead (setIdentity(): the stem fitter's kStemFitVersion, and kOutlineVersion for glyphs refused before), which
+/// rebuilds the stores and keeps the sections.
 /// 2: kerning and GSUB ligatures (2c-3): U+FB00-FB04 now draw the glyphs GSUB names, so stores holding the cmap's
 /// glyphs or a no-glyph marker for them must go.
 /// 3: synthetic italic (spec 7.4): a family with neither a bold nor an italic file stored its bold italic emboldened
@@ -254,8 +255,8 @@ bool tableDirectoryHash(const FileSource& file, uint32_t* hash);
 void familyIdentity(const FileStamp (&styles)[4], uint8_t out[glyphstore::kIdentityBytes]);
 
 /// A family set's identity, the glyph store's (spec 11.1): FNV-1a over the families' identities in the set's
-/// order, then kStemFitVersion, in four lanes as familyIdentity(). Another family, another order or another count
-/// gives another identity, and the store is installed again.
+/// order, then kStemFitVersion and kOutlineVersion, in four lanes as familyIdentity(). Another family, another order or
+/// another count gives another identity, and the store is installed again.
 void setIdentity(const uint8_t (*families)[glyphstore::kIdentityBytes], uint8_t count,
                  uint8_t out[glyphstore::kIdentityBytes]);
 

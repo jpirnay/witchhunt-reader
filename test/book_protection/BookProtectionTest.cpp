@@ -403,6 +403,24 @@ TEST_F(BookProtectionTest, OnlyANameThatIsThereTwiceMakesLookupsStartAtTheFront)
   EXPECT_TRUE(nameTwice({"OEBPS/a%20b.xhtml", "OEBPS/a%20b.xhtml"}));
 }
 
+// What encryption.xml says must be all there is: read past an error, as a chapter is, it could miss an entry.
+TEST_F(BookProtectionTest, AnEncryptionXmlWithAnErrorFailsTheBook) {
+  const std::string good = encryptionXml({{"OEBPS/small.xhtml", kAes128}});
+  const auto statusOf = [this](const std::string& xml) {
+    writeBook({{"mimetype", "application/epub+zip"},
+               {"META-INF/encryption.xml", xml},
+               {"OEBPS/small.xhtml", encryptAes(small_.stream, key_)}});
+    return book_protection::probeManifest(book_).status;
+  };
+  ASSERT_EQ(statusOf(good), ManifestStatus::Protected);
+  const size_t dataEnd = good.find("</enc:EncryptedData>");
+  ASSERT_NE(dataEnd, std::string::npos);
+  EXPECT_EQ(statusOf(good.substr(0, dataEnd) + "</enc:Other>" + good.substr(dataEnd)), ManifestStatus::Failed);
+  EXPECT_EQ(statusOf(good.substr(0, dataEnd) + "</encryption>"), ManifestStatus::Failed);
+  const size_t quote = good.find("URI=\"OEBPS") + 4;
+  EXPECT_EQ(statusOf(good.substr(0, quote) + good.substr(quote + 1)), ManifestStatus::Failed);
+}
+
 // Passed over, an encrypted entry would be shown as its ciphertext.
 TEST_F(BookProtectionTest, AnEncryptedEntryWithoutAUsableAddressFailsTheBook) {
   for (const std::string& uri :

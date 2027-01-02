@@ -22,8 +22,8 @@ arrangement, the idea only; none of its code.
   with a reading light the light drawer's button beside it (from PR #855, trungtypo).
 - **Tab bar,** an icon each: Navigation (the chapter list, the bookmarks, a printed page, leaving the book), Progress
   (where the book and the chapter stand, the time spent in the book, previous chapter / Go to % / next chapter, and
-  KOReader sync where it is set up), Layout (below), Orientation (the four ways to hold it, and Auto-Rotate on a board
-  with an IMU), More (the reader menu, so every feature stays one step away).
+  KOReader sync where it is set up), Text ("Aa") and Layout (below), Orientation (the four ways to hold it, and
+  Auto-Rotate on a board with an IMU), More (the reader menu, so every feature stays one step away).
 - **Opened** by Confirm, a centre tap and, on touch boards, a tap on the status bar (`TapZones::statusBandFor`); any
   key or gesture can be bound to them (`BTN_READER_BARS`). A key bound to the reader menu still opens the menu.
 - **Keys reach everything on every board,** the X3 and X4 included: Left and Right along a row and round its ends, Up and
@@ -37,22 +37,52 @@ arrangement, the idea only; none of its code.
   (`ReaderBarsLayout::covers()`), otherwise with the page drawn again under them in the same refresh
   (`ReaderBarsController::takePageOwed()`). A panel's own tab again closes the bars.
 
-## The Layout tab (#748)
+## The Layout sheet (#748)
 
-A sheet above the tab bar: font, size, line spacing, margin, darkness, paragraph gap, alignment, hyphenation, the
-book's style, and **Applies to** (`LayoutScope`): this book, all books or the book's reading profile. For the book, the
+A sheet above the tab bar: font, size, line, word and letter spacing, weight, darkness, margin, paragraph gap, alignment,
+hyphenation, the book's style, and **Applies to** (`LayoutScope`): this book, all books or the book's reading profile. For the book, the
 values are its own settings (`overrides.bin`, #746). For all books or the profile, only the values pressed are stored,
 and the book drops its own, its font included; for all books it leaves its profile too. `storesFor()`
 (`src/ReadingProfileChoice.h`) holds these rules, host-tested. Margin, paragraph spacing and darkness gained
-per-book overrides for it, appended to `overrides.bin`; margin and paragraph spacing were already in the section header,
-so no `SECTION_FILE_VERSION` bump. The font cell goes round the fonts, the book's own first (Publisher Fonts' All
+per-book overrides for it, appended to `overrides.bin`, and so did the word and letter spacing later. What of them lays
+a page out was already in the section header, so no `SECTION_FILE_VERSION` bump. The font cell goes round the fonts, the book's own first (Publisher Fonts' All
 Text), then the built-in and the card's families: no second picker screen.
 
-**Where it does not fit** (`ReaderBarsLayout::layoutFits()`, `panelFits()`). The sheet balances its rows as wide as
-the screen allows, uses one-line cells where two lines are too tall, and covers the page where no strip of it would be
-left. The Murphy held sideways (240 px high) has room for none of that: its Layout tab opens the reader menu instead.
-On the same screen Progress puts its values on one line (`stacksRows()`) and KOReader sync stays in the reader menu
-(`showsSyncRow()`). This is by design, not open work.
+**Two tabs, a part of the sheet each.** It was one tab until 2027-01-01, and grew with each value: with the font weight
+it took six rows, 416 px on the X3, and the weight, set once in a while, had a row to itself. Now what the text looks
+like is under "Aa" and how it stands on the page under Layout:
+
+| Text ("Aa") | Layout |
+|---|---|
+| Font, Applies to | Margin, Applies to |
+| Size, Line spacing | Paragraph gap, Alignment |
+| Word spacing, Letter spacing | Hyphens, Book style |
+| Weight, Darkness | |
+
+- 280 px on the X3 and the X4 held upright, Layout 212. A second page behind a "More" cell was drawn first; a tab is one
+  press instead of two and needs no cell for the way back.
+- **Applies to** is on both tabs, since both change values, and is one state: changed on one, it is changed on the other.
+- The margin is on Layout so that no control has a row to itself.
+- **The rows are written down** for three widths (`ReaderLayoutSheet::rowsOf()`), not worked out from the number of
+  controls: two steppers a row held upright, three held sideways, four on the T5S3 sideways. Sideways, where height is
+  short, "Aa" so takes no more rows than Layout. A new control is a place in those tables.
+  `test/reader_bars_layout` checks that each control is there once, that the rows are full, and that every label and
+  value is whole, and clear of `-` and `+`, in every language that can be measured.
+- **Letter spacing** is a number without its unit, "-0.10" for the settings' "-0.10 em": with it, the value's minus ran
+  up to the `-` button on the Murphy.
+- Both tabs have rows of one height, as the taller one needs them, so a cell does not change its size from one to the
+  other.
+
+**On the Murphy** (240 × 416 px) both tabs fit, the weight with them, which the one sheet had no room for; held sideways
+that sheet did not fit at all. Upright "Aa" takes 216 px and Layout 163. Held sideways three steppers a row are needed
+for the height, and have more width each than the two upright. Each stepper had a row to itself there at first, far more
+than it needs. Two side by side leave 79 px between `-` and `+`, and the longest texts need more in the smallest face
+("Zeilenabstand" 83 px, "Foarte întunecat" 98): such a text takes the width of the cell, and `-` and `+` stand beside
+the other line (`drawLabelAndValue()`). Either way a tap counts by the half of the cell it lands in. The X4's width at
+the large UI font has the same narrow buttons. Where the rows would be too tall they are made lower. Where no strip of
+the page would be left, held sideways, the sheet covers it. A panel that fitted no screen would hand over to the reader
+menu (`ReaderBarsLayout::panelFits()`). Held sideways, Progress puts its values on one line there (`stacksRows()`) and
+KOReader sync stays in the reader menu (`showsSyncRow()`). This is by design, not open work.
 
 ## The book laid out live under the bars (#749, #764)
 
@@ -80,7 +110,7 @@ a profile gets it, and a book whose scope would bring another font is held in it
 A press goes on to the next font, so one round of them ends where it began: a font counts as chosen only while it is not
 the one the scope has. `ReaderLayout::TabState` holds these rules, host-tested.
 
-The PSRAM boards lay a new font out at once and store it, so there a round goes through every font. The tab keeps the
+The PSRAM boards lay a new font out at once and store it, so there a round goes through every font. The sheet keeps the
 font settings the scope was entered with (`TabState::fontAtEntry()`, while the bars are open), and a round back to that
 font puts them back as they were. What the cell shows is not enough for it: "Book Fonts" is Body Text, Accents and All
 Text alike, and a family can be one the scope only follows, or one that a Noto font stands in for.

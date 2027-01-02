@@ -5,7 +5,6 @@
 // "AT&T", and a book's notes at the first "&nbsp;". Each is compared with its twin, which has the characters
 // themselves.
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <filesystem>
 #include <fstream>
@@ -20,6 +19,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -31,8 +31,7 @@ class EntityTest : public testing::Test {
   int books = 0;
 
   void SetUp() override {
-    work = fs::temp_directory_path() / ("epub_entities_" + std::to_string(static_cast<long>(getpid()))) /
-           testing::UnitTest::GetInstance()->current_test_info()->name();
+    work = hostTempDir() / "epub_entities" / testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::remove_all(work);
     fs::create_directories(work);
   }

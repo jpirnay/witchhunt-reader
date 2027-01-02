@@ -31,6 +31,7 @@
 #include "GfxRenderer.h"
 #include "HalStorage.h"
 #include "ProgressiveJpeg.h"
+#include "test/shims/HostTempDir.h"
 #include "tjpgd.h"
 
 namespace fs = std::filesystem;
@@ -56,7 +57,7 @@ struct ImageParkFixture : testing::TestWithParam<const char*> {
 
   void SetUp() override {
     const std::string name = testing::UnitTest::GetInstance()->current_test_info()->name();
-    work = fs::temp_directory_path() / ("img_park_" + std::to_string(std::hash<std::string>{}(name)));
+    work = hostTempDir() / ("img_park_" + std::to_string(std::hash<std::string>{}(name)));
     fs::remove_all(work);
     fs::create_directories(work);
     CooperativeAbort::setLongTaskAbortPredicate(countedAbort);
@@ -412,7 +413,7 @@ INSTANTIATE_TEST_SUITE_P(Baseline, BaselineParkFixture,
 // picture with and without them must decode to the same caches -- else the park tests above would
 // compare a resumed decode against a wrong reference and prove nothing.
 TEST(ImageParkRestartFixture, RestartMarkersDecodeLikeTheirTwin) {
-  const fs::path work = fs::temp_directory_path() / "img_park_rst_twin";
+  const fs::path work = hostTempDir() / "img_park_rst_twin";
   fs::remove_all(work);
   fs::create_directories(work);
   GfxRenderer renderer;
@@ -444,7 +445,7 @@ TEST(ImageParkRestartFixture, RestartMarkersDecodeLikeTheirTwin) {
 // is stamped coarse, for a pass with room to decode again, and the decode counts as short of memory and says what a
 // finer one needs, so the reader's memory ladder can tell whether making room is worth it. A full decode is neither.
 TEST(CoarseProgressiveJpeg, AnEighthForLackOfRoomIsStampedCoarseAndShortOfMemory) {
-  const fs::path work = fs::temp_directory_path() / "img_coarse_preview";
+  const fs::path work = hostTempDir() / "img_coarse_preview";
   fs::remove_all(work);
   fs::create_directories(work);
   GfxRenderer renderer;
@@ -497,7 +498,7 @@ TEST(CoarseProgressiveJpeg, AnEighthForLackOfRoomIsStampedCoarseAndShortOfMemory
 // A decode that can wait for more room (beside a section build) settles for nothing: the same shortage that publishes a
 // coarse picture above leaves no cache, since a coarse one would count as cached and stay.
 TEST(CoarseProgressiveJpeg, ADecodeThatCanWaitLeavesTheCoarsePictureUnmade) {
-  const fs::path work = fs::temp_directory_path() / "img_coarse_wait";
+  const fs::path work = hostTempDir() / "img_coarse_wait";
   fs::remove_all(work);
   fs::create_directories(work);
   GfxRenderer renderer;
@@ -535,7 +536,7 @@ TEST(CoarseProgressiveJpeg, ADecodeThatCanWaitLeavesTheCoarsePictureUnmade) {
 // The check the memory ladder makes before it frees memory for a coarse picture, and again before it decodes, is the
 // decoder's own: where it says the finer workspace fits, the decode gets it; a byte short, the decode does not.
 TEST(CoarseProgressiveJpeg, WhereTheFinerWorkspaceFitsTheDecodeIsFiner) {
-  const fs::path work = fs::temp_directory_path() / "img_coarse_finer";
+  const fs::path work = hostTempDir() / "img_coarse_finer";
   fs::remove_all(work);
   fs::create_directories(work);
   GfxRenderer renderer;
@@ -594,7 +595,7 @@ struct FailedDecodeFixture : testing::Test {
   DecodeFailures failures;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("img_failed_decode_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);

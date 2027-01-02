@@ -125,9 +125,11 @@ void compareBook(const std::string& folder, const char* name, HalFile& entry) {
   LibraryFreshness::checkListedBook(name, static_cast<uint32_t>(entry.fileSize()));
 }
 
-// The part of the filter that does not depend on what the browser is picking: a hidden entry and
-// the FAT volume-information folder are never listed, whatever the mode.
+// The part of the filter that does not depend on what the browser is picking: hidden entries (when
+// Show Hidden Files is off), macOS metadata (AppleDouble ._* etc.), and the FAT volume-information
+// folder are never listed, whatever the mode.
 bool isListableName(const char* name) {
+  if (ProtectedPaths::isMacOsMetadata(name)) return false;
   if (!SETTINGS.showHiddenFiles && name[0] == '.') return false;
   return strcmp(name, "System Volume Information") != 0;
 }

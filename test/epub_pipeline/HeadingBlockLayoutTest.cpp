@@ -39,6 +39,7 @@
 #include "GfxRenderer.h"
 #include "PipelineRunner.h"
 #include "StoredZipWriter.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -58,7 +59,7 @@ struct HeadingBlockLayoutFixture : testing::Test {
   bool embeddedStyle = true;  // the reader's Embedded Style setting
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("epub_headblock_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);

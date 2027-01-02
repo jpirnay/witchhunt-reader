@@ -100,7 +100,7 @@ Added after the first approval:
 
 | Family | Source (notofonts/noto-cjk, region OTF) | Character set |
 |---|---|---|
-| NotoSansJP / NotoSerifJP | `Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf`, `Serif/OTF/Japanese/NotoSerifCJKjp-Regular.otf` | JIS X 0208, the NEC special characters of cp932 row 13 (①–⑳, Ⅰ–Ⅹ, ㈱ …), Jōyō and Jinmeiyō kanji |
+| NotoSansJP / NotoSerifJP | `Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf`, `Serif/OTF/Japanese/NotoSerifCJKjp-Regular.otf` | JIS X 0208, the NEC special characters of cp932 row 13 (①–⑳, Ⅰ–Ⅹ, ㈱ …), Jōyō and Jinmeiyō kanji, and since then the kanji of JIS X 0213's first plane |
 | NotoSansSC / NotoSerifSC | `…/SimplifiedChinese/Noto{Sans,Serif}CJKsc-Regular.otf` | GB2312, plus the Table of General Standard Chinese Characters |
 | NotoSansTC / NotoSerifTC | `…/TraditionalChinese/Noto{Sans,Serif}CJKtc-Regular.otf` | Big5 and cp950, all of it |
 | NotoSansKR / NotoSerifKR | `…/Korean/Noto{Sans,Serif}CJKkr-Regular.otf` | all 11,172 Hangul syllables, compatibility jamo, and all of KS X 1001: Hanja, symbol rows (①, ㉠, ㈜), Greek, Cyrillic, box drawing, kana |
@@ -112,6 +112,8 @@ Every family also carries the characters CJK books mix in:
 - ASCII and Latin-1;
 - general punctuation, U+2010–2027 and U+2030–205E;
 - CJK symbols and punctuation, U+3000–303F;
+- enclosed CJK letters and months, U+3200–32FF but the unassigned U+321F (㈱, ㉑–㊿, ㋐; added 2027-01-01: each
+  national set has a few of them, none has ㉑ to ㊿);
 - full-width and half-width forms, U+FF01–FF9F;
 - U+FFFD, which the renderer falls back to.
 
@@ -122,16 +124,16 @@ other character a source lacks fails the build, so a source that lost glyphs is 
 from Noto Sans (OFL, bundled for the built-in fonts) at the same 1000-unit em (my call), its quadratic outline
 written as a CFF charstring: a quadratic curve is exactly a cubic one.
 
-**Sizes, measured** (CFF without subroutines, section 4.3):
+**Sizes, measured** (CFF without subroutines, section 4.3; the files of 2027-01-01):
 
 | Family | Characters | Sans | Serif |
 |---|--:|--:|--:|
-| NotoSansJP / NotoSerifJP | 7,367 | 1.69 MB | 2.43 MB |
-| NotoSansSC / NotoSerifSC | 9,216 | 2.01 MB | 2.88 MB |
-| NotoSansTC / NotoSerifTC | 14,052 | 3.45 MB | 5.05 MB |
-| NotoSansKR / NotoSerifKR | 17,304 | 2.70 MB | 7.33 MB |
+| NotoSansJP / NotoSerifJP | 8,743 | 2.02 MB | 2.90 MB |
+| NotoSansSC / NotoSerifSC | 9,464 | 2.06 MB | 2.94 MB |
+| NotoSansTC / NotoSerifTC | 14,311 | 3.50 MB | 5.12 MB |
+| NotoSansKR / NotoSerifKR | 17,506 | 2.74 MB | 7.38 MB |
 
-27.5 MB for all eight. As TrueType the same sets were 34.6 MB (Appendix B).
+28.7 MB for all eight. The first sets were 27.5 MB, and 34.6 MB as TrueType (Appendix B).
 
 **Why the additions (my call).** Two of the national sets miss characters modern books use:
 - JIS X 0208 (1983) predates the 2010 Jōyō revision, which added characters such as 𠮟, 塡, 剝 and 頰.
@@ -365,7 +367,8 @@ A style the family has a file for is never synthesized.
 **Known limit.** A book face declared bold in CSS whose file says regular (`macStyle` 0, weight under 600) is
 emboldened, unlike in a browser: `pickFaces` moves a lone face to the regular slot and its CSS weight is not kept.
 
-There is no setting to turn it off (my call).
+There is no setting to turn it off (my call). **Font Weight** draws every style heavier on top of it, with the same
+code: [font-weight.md](font-weight.md).
 
 ### 7.2 How
 
@@ -679,8 +682,7 @@ book cannot stall the reader. The interpreter's state lives in the scratch block
   Advances come from `hmtx`, as FreeType's do when the font has one.
 - **Scratch plan:** a CFF font's `maxp` is version 0.5, without point maxima, so a CFF face is planned at the caps
   (512 points, 256 contours). Measured on the CJK subsets: at most 388 points (Serif KR), except one glyph, 龘 in
-  Serif TC at 621 points (697 as TrueType). It draws as missing in either format; a larger block for every family
-  is not worth one glyph (my call).
+  Serif TC at 621 points (697 as TrueType). An outline past the arrays is streamed (`large-outlines.md`).
 - **Synthetic bold** works on CFF outlines unchanged (section 7).
 - **Store and identity:** unchanged. A CFF file is another file, so another identity.
 
