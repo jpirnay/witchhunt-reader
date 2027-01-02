@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-tl-page>
 
 <head>
   <meta charset="UTF-8" />
@@ -142,33 +142,33 @@
 
   <main class="page">
     <div class="page-head">
-      <h1>Reading Stats</h1>
-      <p class="page-intro">Time spent reading on this device, in total and per book. Open a book's row for its details.</p>
+      <h1 data-tl>Reading Stats</h1>
+      <p class="page-intro" data-tl>Time spent reading on this device, in total and per book. Open a book's row for its details.</p>
     </div>
 
     <div id="content">
       <section class="card">
-        <p class="empty">Loading…</p>
+        <p class="empty" data-tl>Loading…</p>
       </section>
     </div>
   </main>
 
   <script>
-    // Format a number of seconds as "1h 23m" / "23m 45s" / "12s" — matches
-    // the on-device format so the dashboard reads as the same product.
+    // Format a number of seconds as "1h 23m" / "23m 45s" / "12s" — in English as
+    // the device has it, so the dashboard reads as the same product.
     function formatDuration(seconds) {
-      if (!seconds) return "0s";
+      if (!seconds) return tl("{s}s", { s: 0 });
       const h = Math.floor(seconds / 3600);
       const m = Math.floor((seconds % 3600) / 60);
       const s = seconds % 60;
-      if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
-      if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
-      return `${s}s`;
+      if (h > 0) return tl("{h}h {m}m", { h, m: String(m).padStart(2, "0") });
+      if (m > 0) return tl("{m}m {s}s", { m, s: String(s).padStart(2, "0") });
+      return tl("{s}s", { s });
     }
 
     function formatPagesPerMin(pages, seconds) {
       if (seconds < 60 || !pages) return "—";
-      return ((pages * 60) / seconds).toFixed(1);
+      return ((pages * 60) / seconds).toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     }
 
     // Compact "time-to-finish" rendering. For long projections, "1h 23m" is
@@ -180,15 +180,15 @@
       let m = Math.round((seconds % 3600) / 60);
       // Rounding can push m to 60 (e.g. 3570s → 0h 60m); carry into hours.
       if (m === 60) { h += 1; m = 0; }
-      if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
-      if (m > 0) return `${m}m`;
-      return "<1m";
+      if (h > 0) return tl("{h}h {m}m", { h, m: String(m).padStart(2, "0") });
+      if (m > 0) return tl("{m}m", { m });
+      return tl("<1m");
     }
 
     // A day index counts the reader's local calendar days from 1970-01-01, so read as a UTC date it
-    // is that very day, whatever the browser's time zone. Named in the browser's language.
+    // is that very day, whatever the browser's time zone.
     function dayDate(dayIndex, options) {
-      return new Date(dayIndex * 86400000).toLocaleDateString(undefined, { timeZone: "UTC", ...options });
+      return new Date(dayIndex * 86400000).toLocaleDateString(LOCALE, { timeZone: "UTC", ...options });
     }
     const DAY_NAME = { weekday: "short", month: "short", day: "numeric" };
 
@@ -213,7 +213,7 @@
         const bar = document.createElement("div");
         bar.className = sec > 0 ? "bar" : "bar no-reading";
         bar.style.height = sec > 0 ? `${Math.max(4, (sec / max) * 100)}%` : "2px";
-        if (day > 0) bar.title = `${dayDate(day, DAY_NAME)}: ${sec > 0 ? formatDuration(sec) : "no reading"}`;
+        if (day > 0) bar.title = `${dayDate(day, DAY_NAME)}: ${sec > 0 ? formatDuration(sec) : tl("no reading")}`;
         bars.appendChild(bar);
         barEls.push(bar);
       }
@@ -221,7 +221,7 @@
 
       const labels = document.createElement("div");
       labels.className = "sparkline-labels";
-      labels.innerHTML = `<span>${windowSize} days ago</span><span class="picked-day">Tap a bar for its day</span><span>today</span>`;
+      labels.innerHTML = `<span>${tln(windowSize, "{n} day ago", "{n} days ago")}</span><span class="picked-day">${tl("Tap a bar for its day")}</span><span>${tl("today")}</span>`;
       host.appendChild(labels);
 
       // The column under the pointer, not only the bar: a short bar is too small a target.
@@ -232,7 +232,7 @@
         const i = Math.min(windowSize - 1, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * windowSize)));
         const { day, sec } = series[i];
         if (day <= 0) return;
-        readout.textContent = `${dayDate(day, DAY_NAME)} · ${sec > 0 ? formatDuration(sec) : "no reading"}`;
+        readout.textContent = `${dayDate(day, DAY_NAME)} · ${sec > 0 ? formatDuration(sec) : tl("no reading")}`;
         readout.classList.add("has-pick");
         if (pin) barEls.forEach((b, j) => b.classList.toggle("picked", j === i));
       };
@@ -245,7 +245,7 @@
       if (!globalDays || globalDays.length === 0) return null;
       const card = document.createElement("section");
       card.className = "card";
-      card.innerHTML = '<h2>Time per day</h2><div class="days-scroll"><table class="days-table"><tbody></tbody></table></div>';
+      card.innerHTML = `<h2>${tl("Time per day")}</h2><div class="days-scroll"><table class="days-table"><tbody></tbody></table></div>`;
       const tbody = card.querySelector("tbody");
       const newestFirst = [...globalDays].sort((a, b) => b[0] - a[0]);
       const monthOf = day => dayDate(day, { month: "long", year: "numeric" });
@@ -278,11 +278,11 @@
       if (!epoch) return "—";
       const nowSec = Math.floor(Date.now() / 1000);
       const delta = nowSec - epoch;
-      if (delta < 60) return "just now";
-      if (delta < 3600) return `${Math.floor(delta / 60)}m ago`;
-      if (delta < 86400) return `${Math.floor(delta / 3600)}h ago`;
+      if (delta < 60) return tl("just now");
+      if (delta < 3600) return tl("{n}m ago", { n: Math.floor(delta / 60) });
+      if (delta < 86400) return tl("{n}h ago", { n: Math.floor(delta / 3600) });
       const days = Math.floor(delta / 86400);
-      if (days < 30) return `${days}d ago`;
+      if (days < 30) return tln(days, "{n}d ago", "{n}d ago");
       const d = new Date(epoch * 1000);
       return d.toISOString().slice(0, 10);
     }
@@ -310,7 +310,7 @@
       if (!data || data.totalSeconds === 0) {
         const empty = document.createElement("section");
         empty.className = "card";
-        empty.innerHTML = '<p class="empty">No reading recorded yet. Open a book and read for a while — your stats will appear here.</p>';
+        empty.innerHTML = `<p class="empty">${tl("No reading recorded yet. Open a book and read for a while — your stats will appear here.")}</p>`;
         content.appendChild(empty);
         return;
       }
@@ -326,20 +326,20 @@
       const curStreak = data.currentStreak != null ? String(data.currentStreak) : "—";
       const maxStreak = data.longestStreak != null ? String(data.longestStreak) : "—";
       const finishedRow = (data.finishedBookCount && data.finishedBookCount > 0)
-        ? `<div class="info-row"><span class="label">Finished</span><span class="value">${data.finishedBookCount}</span></div>`
+        ? `<div class="info-row"><span class="label">${tl("Finished")}</span><span class="value">${data.finishedBookCount}</span></div>`
         : "";
       allTime.innerHTML = `
-        <h2>All time</h2>
+        <h2>${tl("All time")}</h2>
         <div class="grid">
-          <div><div class="value">${data.totalSessions}</div><div class="label">Sessions</div></div>
-          <div><div class="value">${data.bookCount}</div><div class="label">Books</div></div>
-          <div><div class="value">${curStreak}</div><div class="label">Streak</div></div>
-          <div><div class="value">${maxStreak}</div><div class="label">Longest</div></div>
+          <div><div class="value">${data.totalSessions}</div><div class="label">${tl("Sessions")}</div></div>
+          <div><div class="value">${data.bookCount}</div><div class="label">${tl("Books")}</div></div>
+          <div><div class="value">${curStreak}</div><div class="label">${tl("Streak")}</div></div>
+          <div><div class="value">${maxStreak}</div><div class="label">${tl("Longest")}</div></div>
         </div>
         <div class="info-list">
-          <div class="info-row"><span class="label">Total time</span><span class="value">${formatDuration(data.totalSeconds)}</span></div>
-          <div class="info-row"><span class="label">Pages turned</span><span class="value">${data.totalPagesTurned}</span></div>
-          <div class="info-row"><span class="label">Pages/min</span><span class="value">${formatPagesPerMin(data.totalPagesTurned, data.totalSeconds)}</span></div>
+          <div class="info-row"><span class="label">${tl("Total time")}</span><span class="value">${formatDuration(data.totalSeconds)}</span></div>
+          <div class="info-row"><span class="label">${tl("Pages turned")}</span><span class="value">${data.totalPagesTurned}</span></div>
+          <div class="info-row"><span class="label">${tl("Pages/min")}</span><span class="value">${formatPagesPerMin(data.totalPagesTurned, data.totalSeconds)}</span></div>
           ${finishedRow}
         </div>
       `;
@@ -349,7 +349,7 @@
       if (data.todayDayIndex && data.globalDays && data.globalDays.length > 0) {
         const sparkCard = document.createElement("section");
         sparkCard.className = "card chart-card";
-        sparkCard.innerHTML = "<h2>Last 30 days</h2><div id=\"global-spark\" class=\"chart-host\"></div>";
+        sparkCard.innerHTML = `<h2>${tl("Last 30 days")}</h2><div id="global-spark" class="chart-host"></div>`;
         overview.appendChild(sparkCard);
         const daysMap = {};
         for (const [day, sec] of data.globalDays) daysMap[day] = sec;
@@ -363,20 +363,20 @@
       // ---- Books card ----
       const booksCard = document.createElement("section");
       booksCard.className = "card books-card";
-      booksCard.innerHTML = "<h2>Books</h2>";
+      booksCard.innerHTML = `<h2>${tl("Books")}</h2>`;
       if (!data.books || data.books.length === 0) {
-        booksCard.innerHTML += '<p class="empty">No books tracked yet.</p>';
+        booksCard.innerHTML += `<p class="empty">${tl("No books tracked yet.")}</p>`;
         content.appendChild(booksCard);
       } else {
         const table = document.createElement("table");
         table.innerHTML = `
           <thead>
             <tr>
-              <th data-col="title">Title</th>
-              <th data-col="totalSeconds" class="num">Time</th>
-              <th data-col="progress" class="num">Progress</th>
-              <th data-col="etaSeconds" class="num col-extra">To finish</th>
-              <th data-col="lastReadEpoch" class="num col-extra">Last read</th>
+              <th data-col="title">${tl("Title")}</th>
+              <th data-col="totalSeconds" class="num">${tl("Time")}</th>
+              <th data-col="progress" class="num">${tl("Progress")}</th>
+              <th data-col="etaSeconds" class="num col-extra">${tl("To finish")}</th>
+              <th data-col="lastReadEpoch" class="num col-extra">${tl("Last read")}</th>
             </tr>
           </thead>
           <tbody></tbody>
@@ -388,9 +388,9 @@
           tr.className = "book-row";
           tr.dataset.docId = b.docId;
           const finishedMark = b.finishedCount > 0
-            ? `<span title="Finished${b.finishedCount > 1 ? ' ' + b.finishedCount + '×' : ''}" class="finished-mark">✓</span>`
+            ? `<span title="${b.finishedCount > 1 ? tl("Finished {n}×", { n: b.finishedCount }) : tl("Finished")}" class="finished-mark">✓</span>`
             : "";
-          const etaCell = b.progress >= 100 ? "done" : formatEta(b.etaSeconds);
+          const etaCell = b.progress >= 100 ? tl("done") : formatEta(b.etaSeconds);
           tr.innerHTML = `
             <td>${finishedMark}${escapeHtml(b.title || b.docId)}</td>
             <td class="num">${formatDuration(b.totalSeconds)}</td>
@@ -428,7 +428,7 @@
       // ---- Actions ----
       const actions = document.createElement("div");
       actions.className = "actions";
-      actions.innerHTML = '<a class="btn" href="/api/stats/export" download="reading-stats.json">Download backup</a>';
+      actions.innerHTML = `<a class="btn" href="/api/stats/export" download="reading-stats.json">${tl("Download backup")}</a>`;
       content.appendChild(actions);
     }
 
@@ -439,19 +439,19 @@
       cell.colSpan = 5;
       const avg = book.sessions > 0 ? formatDuration(Math.floor(book.totalSeconds / book.sessions)) : "—";
       const finishedDetail = book.finishedCount > 0
-        ? `<div><span class="label">Finished</span><span>${book.finishedCount}× — ${formatDateOrRelative(book.lastFinishedEpoch)}</span></div>`
+        ? `<div><span class="label">${tl("Finished")}</span><span>${book.finishedCount}× — ${formatDateOrRelative(book.lastFinishedEpoch)}</span></div>`
         : "";
       const etaDetail = book.progress < 100
-        ? `<div><span class="label">Time to finish</span><span>${formatEta(book.etaSeconds)}</span></div>`
+        ? `<div><span class="label">${tl("Time to finish")}</span><span>${formatEta(book.etaSeconds)}</span></div>`
         : "";
       cell.innerHTML = `
         <div class="book-detail-grid">
-          <div><span class="label">Author</span><span>${escapeHtml(book.author || "—")}</span></div>
-          <div><span class="label">Progress</span><span>${book.progress}%</span></div>
-          <div><span class="label">Avg session</span><span>${avg}</span></div>
-          <div><span class="label">Pages/min</span><span>${formatPagesPerMin(book.pagesTurned, book.totalSeconds)}</span></div>
-          <div><span class="label">First read</span><span>${formatDateOrRelative(book.firstReadEpoch)}</span></div>
-          <div><span class="label">Last read</span><span>${formatDateOrRelative(book.lastReadEpoch)}</span></div>
+          <div><span class="label">${tl("Author")}</span><span>${escapeHtml(book.author || "—")}</span></div>
+          <div><span class="label">${tl("Progress")}</span><span>${book.progress}%</span></div>
+          <div><span class="label">${tl("Avg session")}</span><span>${avg}</span></div>
+          <div><span class="label">${tl("Pages/min")}</span><span>${formatPagesPerMin(book.pagesTurned, book.totalSeconds)}</span></div>
+          <div><span class="label">${tl("First read")}</span><span>${formatDateOrRelative(book.firstReadEpoch)}</span></div>
+          <div><span class="label">${tl("Last read")}</span><span>${formatDateOrRelative(book.lastReadEpoch)}</span></div>
           ${etaDetail}
           ${finishedDetail}
         </div>
@@ -467,7 +467,7 @@
       const removeButton = document.createElement("button");
       removeButton.type = "button";
       removeButton.className = "btn btn-danger btn-small remove-book";
-      removeButton.textContent = "Remove from stats";
+      removeButton.textContent = tl("Remove from stats");
       removeButton.addEventListener("click", () => removeBook(book, removeButton));
       cell.appendChild(removeButton);
       row.appendChild(cell);
@@ -478,9 +478,9 @@
     // comes back out of the totals. The book file is not touched.
     async function removeBook(book, button) {
       const name = book.title || book.docId;
-      if (!confirm(`Remove "${name}" from reading stats?
-
-Its reading time is taken out of the totals. The book itself stays on the device.`)) return;
+      const question = tl('Remove "{title}" from reading stats?', { title: name });
+      const effect = tl("Its reading time is taken out of the totals. The book itself stays on the device.");
+      if (!confirm(`${question}\n\n${effect}`)) return;
       button.disabled = true;
       try {
         const res = await fetch("/api/stats/remove", {
@@ -496,7 +496,7 @@ Its reading time is taken out of the totals. The book itself stays on the device
         await load();
       } catch (e) {
         button.disabled = false;
-        alert("Could not remove the book: " + e.message);
+        alert(tl("Could not remove the book: {error}", { error: e.message }));
       }
     }
 
@@ -528,7 +528,7 @@ Its reading time is taken out of the totals. The book itself stays on the device
         render(data);
       } catch (e) {
         const content = document.getElementById("content");
-        content.innerHTML = `<section class="card"><p class="empty">Failed to load stats: ${escapeHtml(e.message)}</p></section>`;
+        content.innerHTML = `<section class="card"><p class="empty">${tl("Failed to load stats: {error}", { error: escapeHtml(e.message) })}</p></section>`;
       }
     }
 

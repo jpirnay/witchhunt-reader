@@ -207,7 +207,7 @@ function untranslated(root) {
   same((await found('?q=nach.')).join(), 'gestLongTapText', 'settings: and a search in German finds a German explanation');
 }
 
-// --- System Info, translated as a whole too ---------------------------------------------------------------------------
+// --- Reading Stats and System Info, translated as a whole too ---------------------------------------------------------
 
 // `name` with `table` as its texts. `answers` maps an address to what the reader says, or to an HTTP status.
 async function openPage(name, url, table, answers) {
@@ -234,6 +234,61 @@ async function openPage(name, url, table, answers) {
 }
 // Every text in brackets, with Japanese dates: those have no Latin letters, so that any left is a forgotten text.
 const bracketed = { lang: 'ja', texts: collected };
+
+const MINUTE = 60, HOUR = 3600, DAY = 86400, TODAY = 20820;
+const ago = (seconds) => Math.floor(Date.now() / 1000) - seconds - 5;
+const book = (docId, more) => ({ docId, title: docId, author: '7', totalSeconds: 5000, pagesTurned: 90, sessions: 2, progress: 42, etaSeconds: 5000,
+  firstReadEpoch: ago(40 * DAY), lastReadEpoch: ago(0), finishedCount: 0, lastFinishedEpoch: 0, days: [[TODAY, 60]], ...more });
+const STATS = {
+  totalSeconds: 5025, totalSessions: 41, totalPagesTurned: 90, bookCount: 4, finishedBookCount: 3, todayDayIndex: TODAY, currentStreak: 4,
+  longestStreak: 9, globalDays: [[TODAY, 754], [TODAY - 1, 12], [TODAY - 40, 5025]],
+  books: [
+    book('1', { totalSeconds: 9000, finishedCount: 2, lastFinishedEpoch: ago(3 * DAY) }),
+    book('2', { totalSeconds: 8000, finishedCount: 1, progress: 100, lastReadEpoch: ago(5 * MINUTE) }),
+    book('3', { totalSeconds: 7000, etaSeconds: 20, lastReadEpoch: ago(2 * HOUR) }),
+    book('4', { totalSeconds: 6000, etaSeconds: 600, lastReadEpoch: ago(DAY) })
+  ]
+};
+{
+  const { window, document, said } = await openPage('StatsPage.html', 'http://reader/stats', bracketed, { '/api/stats': STATS, '/api/stats/remove': 500 });
+  const rows = () => [...document.querySelectorAll('.book-row')];
+  same(rows().length, 4, 'stats: the books are listed');
+  rows()[0].click();
+  check(document.querySelector('.book-detail .remove-book'), 'stats: a book opens');
+  for (const chart of document.querySelectorAll('.sparkline')) chart.dispatchEvent(new window.MouseEvent('click', { clientX: 5 }));
+  same([...document.querySelectorAll('.picked-day')].map((node) => node.textContent.split(' · ')[1]).join(), '[no reading],[no reading]', 'stats: a tapped day without reading');
+  same(untranslated(document.body).join('|'), '', 'stats: every word on the page asks for its translation');
+  same(document.title, '[Reading Stats] - 9', 'stats: the title names the page in the language');
+  same(document.documentElement.lang, 'ja', 'stats: it says which language it is in');
+  document.querySelector('.remove-book').click();
+  await settled();
+  same(said.join('|'), '[Remove "1" from reading stats?]\n\n[Its reading time is taken out of the totals. The book itself stays on the device.]|' +
+    '[Could not remove the book: HTTP 500]', 'stats: removing a book asks, and fails, in the language');
+}
+for (const [what, answer] of [['nothing read yet', { totalSeconds: 0, books: [] }], ['totals without books', { ...STATS, books: [], globalDays: [] }]]) {
+  const { document } = await openPage('StatsPage.html', 'http://reader/stats', bracketed, { '/api/stats': answer });
+  check(document.querySelector('#content .empty'), `stats: ${what} says so`);
+  same(untranslated(document.body).join('|'), '', `stats: ${what}, in the language`);
+}
+{
+  const { document } = await openPage('StatsPage.html', 'http://reader/stats', bracketed, { '/api/stats': 500 });
+  same(document.querySelector('#content').textContent, '[Failed to load stats: HTTP 500]', 'stats: a failed load is told in the language');
+}
+{
+  // In English the durations and times are written as on the reader. Dates follow the page's language, not the browser's.
+  const cells = async (table) => {
+    const { document } = await openPage('StatsPage.html', 'http://reader/stats', table, { '/api/stats': STATS });
+    return { days: [...document.querySelectorAll('.days-table td')].map((node) => node.textContent),
+      books: [...document.querySelectorAll('.book-row')].map((row) => [...row.cells].slice(3).map((node) => node.textContent).join()) };
+  };
+  const english = await cells(null);
+  same(english.books.join('|'), '1h 23m,just now|done,5m ago|<1m,2h ago|10m,1d ago', 'stats: times in English');
+  same(english.days.filter((_, i) => i % 2).join(), '12m 46s,12m 34s,12s,1h 23m,1h 23m', 'stats: durations in English');
+  const german = await cells({ lang: 'de', texts: JSON.parse(fs.readFileSync(path.join(HTML_DIR, 'texts', 'german.json'), 'utf8')) });
+  const date = (options) => new Date(TODAY * DAY * 1000).toLocaleDateString('de', { timeZone: 'UTC', ...options });
+  same(german.days.slice(0, 3).join('|'), [date({ month: 'long', year: 'numeric' }), '12 min 46 s', date({ weekday: 'short', month: 'short', day: 'numeric' })].join('|'), 'stats: months, days and durations in German');
+  same(german.books.join('|'), '1 h 23 min,gerade eben|fertig,vor 5 min|<1 min,vor 2 h|10 min,vor 1 Tag', 'stats: times in German');
+}
 
 const STATUS = { version: '1', deviceType: '2', displayWidth: 792, displayHeight: 528, chipVersion: '3', chipLock: '4', cpuMHz: 160, mode: '5', ip: '6', macAddress: '7',
   freeHeap: 123456, minFreeHeap: 98304, maxAllocHeap: 61440, appPartitionSize: 6553600, flashTotal: 16777216, batteryPercent: 87, charging: true, uptime: 3723,
