@@ -227,6 +227,8 @@ The list opens on the chapter you are reading. Sections are indented under their
 2. Press **Confirm** to jump to that chapter or section.
 3. *Alternatively, press **Back** to cancel and return to your current page.*
 
+If the chapter you chose is not the one you wanted, **Back** returns to the page you came from ([Back after a jump](#footnotes--link-history)).
+
 <img src="../images/reader/toc.png" width="240" height="360" alt="The Select Chapter screen on an Xteink X3 for Pride and Prejudice: long chapter titles wrapped onto two lines, the current chapter highlighted, a scrollbar on the right, and Up, Down and Back/Select/Up/Down button hints.">
 
 ---
@@ -235,6 +237,7 @@ The list opens on the chapter you are reading. Sections are indented under their
 
 - **Footnotes:** A tap on a note's mark (a number, `*`, `†`), the footnote button when the page has one link, or a note picked in **Footnotes** opens the note in a sheet over the page, in the book's font: along the bottom when the mark is in the upper half of the page, along the top when it is in the lower half, and never over the line that holds the mark, so the sentence that calls the note stays in view. The sheet's title names the note and, on a page with several, where it stands among them ("Note 2 · 2 of 3"). A note longer than half the screen has pages. The page keys (on a touch screen, a tap on either half of the note) turn them, go on past a note's last page to the page's next note and back past its first page to the previous one, and close the sheet past the page's last note or before its first. **Go to note** (**Confirm**) shows the note where it stands in the book; **Back**, a tap on the page, or the button set to **Footnotes** closes the sheet, so one button opens a note and closes it again (a double press bound to **Footnotes** works through the same cycle). On a page with several links that button opens the **Footnotes** list, then the entry highlighted there, and then closes the note; in the list the other keys move the highlight, and **Back** closes the list. A long note is cut after about 4 KB, with "..." where it stops: **Go to note** shows the rest. A link that is not a note, such as a contents entry or a cross-reference, is followed as before, and so is a note whose text cannot be read.
 - **Back after a link:** After you follow a link in the book, such as a footnote, **Back** first returns to the page you followed it from, step by step for the last three links. These steps are kept when the device sleeps or you close the book there.
+- **Back after a jump:** After you go to another place from the contents, a bookmark, **Go to %** or a printed page number, **Back** returns to the page you were reading. However many places you look at one after another, one press brings you back to that page. Once you have read five pages at the new place, it counts as the place you are reading, and **Back** leaves the book as usual; pages you only flip past do not count. Stepping to the next or previous chapter leaves no such step.
 
 | Mark in upper half (sheet at bottom) | Mark in lower half (sheet at top) |
 | --- | --- |

@@ -77,7 +77,7 @@ struct EpubNavigationTarget {
   // The place the book was opened at: progress.bin says it already, with more than a target can, or there is none.
   bool asOpened = false;
   // Kind::Anchor from a followed link that pushed a Back entry: where it lands is checked once
-  // against the Back stack (settleFollowedLink). Any other navigation assigns a new target, which
+  // against the Back stack (settleBackStack). Any other navigation assigns a new target, which
   // clears it.
   bool followedLink = false;
   // Kind::VisibleOffset of a turn off a page laid out alone (turnOff) or of another layout (turnOffPage), whose end the

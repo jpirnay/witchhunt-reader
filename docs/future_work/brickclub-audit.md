@@ -84,7 +84,7 @@ Filtered strictly against [SCOPE.md](../../SCOPE.md) (core reading, typography, 
 - **Highlights & Clippings (excerpt-only, no typed notes)** (`crosspoint-reader`, `CrossInk`, `cpr-vcodex`, `CrumBLE`, `lector`, `matcha-reader`): Select spans via word picker / touch drag, save to `My Clippings.txt`, view/jump across books, export, and sync via KOReader/CrossPoint Sync — plus **multi-word phrase dictionary lookup** on selections.
 - **Status bar Reading Pace & ETA + Split Top/Bottom layout** (`cpr-vcodex` `2.1.0`, `lector` `v0.67.0`, `YACP` `v2.1 RC`): Show `Chapter Time Left`, `Book Time Left`, `WPM`, or `Time Read Today` inside the reader status bar; optional split bar (clock/date/battery at top, book progress at bottom).
 - **Collapsible / folding hierarchical Table of Contents** (`kiokonaki/lector` `v0.67.0`): Opens with only the current chapter's branch unfolded (`[+]`/`[-]`).
-- **Jump Back & Recent Pages history** (`matcha-reader`): Persisted jump history across TOC / Go to % / bookmark / chapter jumps (Witch Reader's 3-step history covers links/search only).
+- **Recent Pages list** (`matcha-reader`): The last places read in the book, to choose from (Witch Reader's **Back** returns from a link, a search or a jump, up to three steps).
 - **Stable whole-book reference page numbers** (`cpr-vcodex` `x-locations.json`, `lector` synthetic steady pages): Invariant across font/margin changes for EPUBs without a publisher `page-list`.
 - **Auto-turn visual countdown progress bar** (`hiitsalice/minuta` `v2.0`).
 - **Transactional typography OOM rollback** (`duet-xteink` `alpha.9`): Automatically reverts to the last working font/layout if a relayout runs out of RAM.

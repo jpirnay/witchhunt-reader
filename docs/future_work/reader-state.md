@@ -105,15 +105,6 @@ still one setting for all books.
 
 - Next step: decide, then add the field to the profile's values and to its record in `profiles.bin`.
 
-## Back after a TOC, bookmark or percent jump (CrossPoint #4239): decide
-
-The link Back stack (`EpubLinkBackStack.h`, persisted in `linkstack.bin`) is pushed when a link is followed and, once,
-when a book search shows its first hit (`EpubReaderActivity::pushLinkOrigin()`), and is never cleared by a jump from the
-table of contents, a chapter skip, Go to % or a bookmark. Back then still returns to an older link's origin. Choices:
-(a) keep that (today), (b) clear the stack on such a jump (upstream), or (c) push the jump's origin, as KOReader's "go
-back" does. The return-on-backlink part of the PR we have (`EpubLinkBackStack::returnDepth`). crosspoint-reader #4239,
-Erica Jensen (@hooligan333).
-
 ## The Profile row does not say that the profiles cannot be read
 
 Planned for: 2.61. When `profiles.bin` cannot be read, the reader menu's Profile row offers only Automatic and None, and

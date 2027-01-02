@@ -87,6 +87,20 @@ TEST(EpubLinkBackStack, AStackFromBeforeTheTextWasKeptIsRead) {
   EXPECT_EQ(0, EpubLinkBackStack::decode(old, sizeof(old) - 1, kSpines, back));
 }
 
+// The same from 2.60, with the place in the text and no jumps: none of its entries lapses.
+TEST(EpubLinkBackStack, AStackFromBeforeJumpsWereKeptIsRead) {
+  const uint8_t old[] = {2, 1, 7, 0, 3, 0, 20, 0, 9, 0, 0x78, 0x56, 0x34, 0x12, 2, 0, 5, 0};
+  Entry back[kMax];
+  ASSERT_EQ(1, EpubLinkBackStack::decode(old, sizeof(old), kSpines, back));
+  EXPECT_EQ(7, back[0].spineIndex);
+  EXPECT_EQ(3, back[0].pageNumber);
+  EXPECT_EQ(0x12345678u, back[0].visibleOffset);
+  EXPECT_EQ(2, back[0].picture.number);
+  EXPECT_EQ(5, back[0].picture.of);
+  EXPECT_EQ(0, back[0].pagesLeft);
+  EXPECT_EQ(0, EpubLinkBackStack::decode(old, sizeof(old) - 1, kSpines, back));
+}
+
 TEST(EpubLinkBackStack, AShallowStackStoresOnlyItsEntries) {
   Entry stack[kMax] = {entry(7, 3, 20, 9)};
   uint8_t data[EpubLinkBackStack::kMaxSize];
@@ -218,6 +232,121 @@ TEST(EpubLinkBackStack, TheNewestMatchingOriginIsTheOneReturnedTo) {
   EXPECT_EQ(1, EpubLinkBackStack::returnDepth(stack, 3, 3, 11));
   EXPECT_EQ(1, EpubLinkBackStack::returnDepth(stack, 3, 3, 10)) << "within a page of both";
   EXPECT_EQ(0, EpubLinkBackStack::returnDepth(stack, 3, 3, 9));
+}
+
+// Reading on page 10 of chapter 3, the reader goes to chapter 8 from the contents, then to 9, then to 12: Back goes to
+// where they were reading, in one step.
+TEST(EpubLinkBackStack, JumpsInARowShareTheFirstOrigin) {
+  Entry stack[kMax] = {};
+  int depth = 0;
+  const Entry reading = entry(3, 10), passed = entry(8, 0);
+  EXPECT_TRUE(EpubLinkBackStack::pushJump(stack, depth, reading));
+  EXPECT_FALSE(EpubLinkBackStack::pushJump(stack, depth, passed)) << "nothing new for the file";
+  EXPECT_FALSE(EpubLinkBackStack::pushJump(stack, depth, std::nullopt)) << "the chapter was not laid out yet";
+  ASSERT_EQ(1, depth);
+  EXPECT_EQ(3, stack[0].spineIndex);
+  EXPECT_EQ(10, stack[0].pageNumber);
+  EXPECT_TRUE(EpubLinkBackStack::jumpOpen(stack, depth));
+}
+
+// Once the reader has settled at the new place, Back leaves the book again.
+TEST(EpubLinkBackStack, AJumpLapsesOnceTheReaderHasReadOn) {
+  Entry stack[kMax] = {};
+  int depth = 0;
+  const Entry reading = entry(3, 10);
+  EpubLinkBackStack::pushJump(stack, depth, reading);
+  for (int page = 1; page < EpubLinkBackStack::kPagesReadOn; page++) {
+    EXPECT_TRUE(EpubLinkBackStack::readOn(stack, depth));
+    ASSERT_EQ(1, depth) << page;
+  }
+  EXPECT_TRUE(EpubLinkBackStack::readOn(stack, depth));
+  EXPECT_EQ(0, depth);
+  EXPECT_FALSE(EpubLinkBackStack::readOn(stack, depth)) << "nothing left to lapse";
+}
+
+// A further jump after a page or two is still the search for the place: the whole stretch is theirs again.
+TEST(EpubLinkBackStack, AFurtherJumpStartsTheCountAnew) {
+  Entry stack[kMax] = {};
+  int depth = 0;
+  const Entry reading = entry(3, 10), looked = entry(8, 2);
+  EpubLinkBackStack::pushJump(stack, depth, reading);
+  EpubLinkBackStack::readOn(stack, depth);
+  EpubLinkBackStack::readOn(stack, depth);
+  EXPECT_TRUE(EpubLinkBackStack::pushJump(stack, depth, looked)) << "the count is part of the file";
+  ASSERT_EQ(1, depth);
+  EXPECT_EQ(3, stack[0].spineIndex);
+  EXPECT_EQ(EpubLinkBackStack::kPagesReadOn, stack[0].pagesLeft);
+}
+
+// The next jump after that is from where they read, not from the place before.
+TEST(EpubLinkBackStack, AJumpAfterReadingOnHasItsOwnOrigin) {
+  Entry stack[kMax] = {};
+  int depth = 0;
+  const Entry first = entry(3, 10), second = entry(8, 6);
+  EpubLinkBackStack::pushJump(stack, depth, first);
+  for (int page = 0; page < EpubLinkBackStack::kPagesReadOn; page++) EpubLinkBackStack::readOn(stack, depth);
+  EpubLinkBackStack::pushJump(stack, depth, second);
+  ASSERT_EQ(1, depth);
+  EXPECT_EQ(8, stack[0].spineIndex);
+}
+
+TEST(EpubLinkBackStack, AJumpFromAnUnknownPlaceLeavesNoEntry) {
+  Entry stack[kMax] = {};
+  int depth = 0;
+  EXPECT_FALSE(EpubLinkBackStack::pushJump(stack, depth, std::nullopt));
+  EXPECT_EQ(0, depth);
+}
+
+// A link is a detour however long its target is read, and the jump below it lapses on its own.
+TEST(EpubLinkBackStack, ALinkStaysWhileTheJumpBelowItLapses) {
+  Entry stack[kMax] = {};
+  int depth = 0;
+  const Entry reading = entry(3, 10);
+  EpubLinkBackStack::pushJump(stack, depth, reading);
+  EpubLinkBackStack::push(stack, depth, link(8, 1));
+  for (int page = 0; page < 3 * EpubLinkBackStack::kPagesReadOn; page++) EpubLinkBackStack::readOn(stack, depth);
+  ASSERT_EQ(1, depth);
+  EXPECT_EQ(8, stack[0].spineIndex);
+  EXPECT_TRUE(EpubLinkBackStack::onDetour(stack, depth));
+  EXPECT_FALSE(EpubLinkBackStack::readOn(stack, depth)) << "a link alone does not count: no file to write anew";
+}
+
+// From a link's target the reader jumps elsewhere: Back goes to that target, then to the link.
+TEST(EpubLinkBackStack, AJumpFromALinksTargetGoesOnTop) {
+  Entry stack[kMax] = {};
+  int depth = 0;
+  EpubLinkBackStack::push(stack, depth, link(3, 10));
+  const Entry note = entry(7, 2);
+  EpubLinkBackStack::pushJump(stack, depth, note);
+  ASSERT_EQ(2, depth);
+  EXPECT_EQ(7, stack[1].spineIndex);
+  EXPECT_EQ(3, stack[0].spineIndex);
+}
+
+// The sleep push to the sync server is due after a jump: the new place is where the reader is.
+TEST(EpubLinkBackStack, AJumpIsNoDetour) {
+  Entry stack[kMax] = {};
+  int depth = 0;
+  const Entry reading = link(3, 10);
+  EpubLinkBackStack::pushJump(stack, depth, reading);
+  EXPECT_FALSE(EpubLinkBackStack::onDetour(stack, depth));
+}
+
+// Over sleep and a reopen a jump goes on lapsing where it was.
+TEST(EpubLinkBackStack, AJumpsCountIsStored) {
+  Entry stack[kMax] = {};
+  int depth = 0;
+  const Entry reading = entry(3, 10);
+  EpubLinkBackStack::push(stack, depth, link(1, 1));
+  EpubLinkBackStack::pushJump(stack, depth, reading);
+  EpubLinkBackStack::readOn(stack, depth);
+  uint8_t data[EpubLinkBackStack::kMaxSize];
+  const size_t size = EpubLinkBackStack::encode(stack, depth, data);
+
+  Entry back[kMax];
+  ASSERT_EQ(2, EpubLinkBackStack::decode(data, size, kSpines, back));
+  EXPECT_EQ(0, back[0].pagesLeft);
+  EXPECT_EQ(EpubLinkBackStack::kPagesReadOn - 1, back[1].pagesLeft);
 }
 
 TEST(EpubLinkBackStack, PopOnAnEmptyStackDoesNothing) {
