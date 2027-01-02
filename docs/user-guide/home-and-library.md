@@ -153,7 +153,7 @@ Open the options menu on the **Books** tab (hold **Right**, or long-press a row 
 
 | Options menu (`Search` / `Search all folders`) | `Search all folders` results |
 | --- | --- |
-| <img src="../images/library/options-search.png" width="240" height="360" alt="The Library options menu on an Xteink X3 showing File Visibility toggles and Utilities actions including Mark as read, Info, Move to folder, New Folder, Search and Search all folders."> | <img src="../images/library/search-all-folders.png" width="240" height="360" alt="Search all folders results in Classics on an Xteink X3 showing Wonderland/alice-illustrated with its subfolder path alongside Austen, Jane - Pride and Prejudice."> |
+| <img src="../images/library/options-search.png" width="240" height="360" alt="The Library options menu on an Xteink X3 showing File Visibility toggles and Utilities actions including Mark as read, Info, Move to folder, New Folder, Search and Search all folders."> | <img src="../images/library/search-all-folders.png" width="240" height="360" alt="Search all folders results for austen in Classics on an Xteink X3: Pride and Prejudice · Jane Austen · pg1342, found by its author, above Austen, Jane - Persuasion, found by its filename."> |
 
 ### Large Folders
 

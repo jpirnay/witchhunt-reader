@@ -57,8 +57,10 @@ reader; it runs again on a later visit to New or Authors, or at the next search,
 
 ## Search by title: to measure and to decide
 
-- **Time on a large card** is not measured: reading 2,000 search texts, the check that each book found is still there,
-  and the first build after the update, which reads every book's `details.bin` once more.
+- **Time on a large card** is not measured. On an X3 with 170 books (2027-01-02) the first build after the update took
+  30 s. All their `details.bin` were from before those recorded the book's date, so that each book was opened once; with
+  newer ones the build only reads the files. A search of all folders then took 1.9 s and one in a folder 0.8 s, screen
+  refresh included. Open: 2,000 books, for the search texts read and the check that each book found is still there.
 - **In one folder, in the Filenames view**, a book found by its title shows its filename alone. Search all folders
   writes the title before it.
 
