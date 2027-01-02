@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-tl-page>
 
 <head>
   <meta charset="UTF-8" />
@@ -31,64 +31,66 @@
 
   <main class="page">
     <div class="page-head">
-      <h1>System Info</h1>
-      <p class="page-intro">What the reader reports about itself.</p>
+      <h1 data-tl>System Info</h1>
+      <p class="page-intro" data-tl>What the reader reports about itself.</p>
     </div>
 
     <div class="info-grid">
       <section class="card">
-        <h2>Version</h2>
-        <div class="info-row"><span class="label">Firmware</span><span class="value" id="version">Loading...</span></div>
-        <div class="info-row"><span class="label">Device</span><span class="value" id="device">Loading...</span></div>
+        <h2 data-tl>Version</h2>
+        <div class="info-row"><span class="label" data-tl>Firmware</span><span class="value" id="version" data-tl>Loading…</span></div>
+        <div class="info-row"><span class="label" data-tl>Device</span><span class="value" id="device" data-tl>Loading…</span></div>
       </section>
 
       <section class="card">
-        <h2>Network</h2>
-        <div class="info-row"><span class="label">Wi-Fi</span><span class="value" id="wifi-status">Loading...</span></div>
-        <div class="info-row"><span class="label">IP address</span><span class="value" id="ip-address">Loading...</span></div>
-        <div class="info-row"><span class="label">MAC address</span><span class="value" id="mac-address">Loading...</span></div>
+        <h2 data-tl>Network</h2>
+        <div class="info-row"><span class="label" data-tl>Wi-Fi</span><span class="value" id="wifi-status" data-tl>Loading…</span></div>
+        <div class="info-row"><span class="label" data-tl>IP address</span><span class="value" id="ip-address" data-tl>Loading…</span></div>
+        <div class="info-row"><span class="label" data-tl>MAC address</span><span class="value" id="mac-address" data-tl>Loading…</span></div>
       </section>
 
       <section class="card">
-        <h2>Runtime</h2>
-        <div class="info-row"><span class="label">Uptime</span><span class="value" id="uptime">Loading...</span></div>
-        <div class="info-row"><span class="label">Battery</span><span class="value" id="battery">Loading...</span></div>
+        <h2 data-tl>Runtime</h2>
+        <div class="info-row"><span class="label" data-tl>Uptime</span><span class="value" id="uptime" data-tl>Loading…</span></div>
+        <div class="info-row"><span class="label" data-tl>Battery</span><span class="value" id="battery" data-tl>Loading…</span></div>
       </section>
 
       <section class="card">
-        <h2>Storage</h2>
-        <div class="info-row"><span class="label">SD card</span><span class="value" id="sd-space">Not loaded</span></div>
-        <div class="action-row"><button type="button" class="btn btn-small" id="load-sd-button">Load SD info</button></div>
+        <h2 data-tl>Storage</h2>
+        <div class="info-row"><span class="label" data-tl>SD card</span><span class="value" id="sd-space" data-tl>Not loaded</span></div>
+        <div class="action-row"><button type="button" class="btn btn-small" id="load-sd-button" data-tl>Load SD info</button></div>
       </section>
 
       <section class="card">
-        <h2>Chip</h2>
-        <div class="info-row"><span class="label">Chip</span><span class="value" id="chip-version">Loading...</span></div>
-        <div class="info-row"><span class="label">CPU</span><span class="value" id="cpu-mhz">Loading...</span></div>
-        <div class="info-row" id="chip-lock-row" hidden><span class="label">Locked</span><span class="value" id="chip-lock"></span></div>
+        <h2 data-tl>Chip</h2>
+        <div class="info-row"><span class="label" data-tl>Chip</span><span class="value" id="chip-version" data-tl>Loading…</span></div>
+        <div class="info-row"><span class="label" data-tl>CPU</span><span class="value" id="cpu-mhz" data-tl>Loading…</span></div>
+        <div class="info-row" id="chip-lock-row" hidden><span class="label" data-tl>Locked</span><span class="value" id="chip-lock"></span></div>
       </section>
 
       <section class="card">
-        <h2>Memory and flash</h2>
-        <div class="info-row"><span class="label">Heap free / min / max</span><span class="value" id="heap-combined">Loading...</span></div>
-        <div class="info-row"><span class="label">App partition</span><span class="value" id="app-partition-size">Loading...</span></div>
-        <div class="info-row"><span class="label">Total flash</span><span class="value" id="flash-total">Loading...</span></div>
+        <h2 data-tl>Memory and flash</h2>
+        <div class="info-row"><span class="label" data-tl>Heap free / min / max</span><span class="value" id="heap-combined" data-tl>Loading…</span></div>
+        <div class="info-row"><span class="label" data-tl>App partition</span><span class="value" id="app-partition-size" data-tl>Loading…</span></div>
+        <div class="info-row"><span class="label" data-tl>Total flash</span><span class="value" id="flash-total" data-tl>Loading…</span></div>
       </section>
     </div>
 
     <div class="card report">
-      <p>Reporting a problem? Diagnostics shows how the reader last slept and started, and saves a report to attach
+      <p data-tl>Reporting a problem? Diagnostics shows how the reader last slept and started, and saves a report to attach
         to the issue.</p>
-      <a class="btn" href="/diagnostics">Open Diagnostics</a>
+      <a class="btn" href="/diagnostics" data-tl>Open Diagnostics</a>
     </div>
 
     <div class="debug-footer">
-      <span>Fast fetch: <span id="fast-status-duration">…</span></span>
-      <span>Full fetch: <span id="full-status-duration">—</span></span>
+      <span><span data-tl>Fast fetch</span>: <span id="fast-status-duration">…</span></span>
+      <span><span data-tl>Full fetch</span>: <span id="full-status-duration">—</span></span>
     </div>
   </main>
 
   <script>
+    const NOT_KNOWN = tl('N/A');
+
     function pickUnit(maxBytes) {
       const units = ['B', 'KB', 'MB', 'GB'];
       let div = 1, i = 0;
@@ -97,75 +99,75 @@
     }
 
     function formatBytes(bytes) {
-      if (bytes == null) return 'N/A';
+      if (bytes == null) return NOT_KNOWN;
       const { unit, div } = pickUnit(bytes);
-      if (div === 1) return bytes.toLocaleString() + ' ' + unit;
-      return parseFloat((bytes / div).toFixed(2)).toLocaleString() + ' ' + unit;
+      if (div === 1) return bytes.toLocaleString(LOCALE) + ' ' + unit;
+      return parseFloat((bytes / div).toFixed(2)).toLocaleString(LOCALE) + ' ' + unit;
     }
 
     function formatBytesTriple(a, b, c) {
-      if (a == null || b == null || c == null) return 'N/A';
+      if (a == null || b == null || c == null) return NOT_KNOWN;
       const { unit, div } = pickUnit(Math.max(a, b, c));
-      const fmt = (v) => div === 1 ? v.toLocaleString() : parseFloat((v / div).toFixed(2)).toLocaleString();
+      const fmt = (v) => div === 1 ? v.toLocaleString(LOCALE) : parseFloat((v / div).toFixed(2)).toLocaleString(LOCALE);
       return fmt(a) + ' / ' + fmt(b) + ' / ' + fmt(c) + ' ' + unit;
     }
 
     const SD_LABELS = {
-      NOT_LOADED: 'Not loaded',
-      LOAD_BUTTON: 'Load SD info',
-      LOADING: 'Loading...',
-      ERROR: 'Error loading'
+      NOT_LOADED: tl('Not loaded'),
+      LOAD_BUTTON: tl('Load SD info'),
+      LOADING: tl('Loading…'),
+      ERROR: tl('Error loading')
     };
 
     let sdLoading = false;
 
     function formatUptime(seconds) {
-      if (seconds == null) return 'N/A';
+      if (seconds == null) return NOT_KNOWN;
       const h = Math.floor(seconds / 3600);
       const m = Math.floor((seconds % 3600) / 60);
       const s = seconds % 60;
-      return h + 'h ' + String(m).padStart(2, '0') + 'm ' + String(s).padStart(2, '0') + 's';
+      return tl('{h}h {m}m {s}s', { h, m: String(m).padStart(2, '0'), s: String(s).padStart(2, '0') });
     }
 
     function formatDuration(ms) {
-      return ms == null ? 'N/A' : ms + ' ms';
+      return ms == null ? NOT_KNOWN : ms + ' ms';
     }
 
     function applyStatus(data, includeSd) {
-      document.getElementById('version').textContent = data.version || 'N/A';
+      document.getElementById('version').textContent = data.version || NOT_KNOWN;
       const deviceLabel = data.deviceType
         ? (data.displayWidth && data.displayHeight
           ? data.deviceType + ' (' + data.displayWidth + ' × ' + data.displayHeight + ' px)'
           : data.deviceType)
-        : 'N/A';
+        : NOT_KNOWN;
       document.getElementById('device').textContent = deviceLabel;
-      document.getElementById('chip-version').textContent = data.chipVersion || 'N/A';
+      document.getElementById('chip-version').textContent = data.chipVersion || NOT_KNOWN;
       document.getElementById('chip-lock-row').hidden = !data.chipLock;
       document.getElementById('chip-lock').textContent = data.chipLock || '';
       document.getElementById('cpu-mhz').textContent = data.cpuMHz
-        ? data.cpuMHz.toLocaleString() + ' MHz'
-        : 'N/A';
+        ? data.cpuMHz.toLocaleString(LOCALE) + ' MHz'
+        : NOT_KNOWN;
       const wifiStatus = document.getElementById('wifi-status');
-      wifiStatus.textContent = data.mode || 'N/A';
-      document.getElementById('ip-address').textContent = data.ip || 'N/A';
-      document.getElementById('mac-address').textContent = data.macAddress || 'N/A';
+      wifiStatus.textContent = data.mode || NOT_KNOWN;
+      document.getElementById('ip-address').textContent = data.ip || NOT_KNOWN;
+      document.getElementById('mac-address').textContent = data.macAddress || NOT_KNOWN;
       document.getElementById('heap-combined').textContent =
         formatBytesTriple(data.freeHeap, data.minFreeHeap, data.maxAllocHeap);
       document.getElementById('app-partition-size').textContent = data.appPartitionSize != null
         ? formatBytes(data.appPartitionSize)
-        : 'N/A';
+        : NOT_KNOWN;
       document.getElementById('flash-total').textContent = data.flashTotal != null
         ? formatBytes(data.flashTotal)
-        : 'N/A';
+        : NOT_KNOWN;
       document.getElementById('battery').textContent = (data.batteryPercent != null)
-        ? (data.batteryPercent + '%' + (data.charging ? ' (Charging)' : ''))
-        : 'N/A';
+        ? (data.charging ? tl('{percent}% (Charging)', { percent: data.batteryPercent }) : data.batteryPercent + '%')
+        : NOT_KNOWN;
       document.getElementById('uptime').textContent = formatUptime(data.uptime);
 
       if (includeSd) {
         document.getElementById('sd-space').textContent = data.sdTotal
           ? formatBytes(data.sdUsed) + ' / ' + formatBytes(data.sdTotal)
-          : 'N/A';
+          : NOT_KNOWN;
       } else if (!sdLoading) {
         document.getElementById('sd-space').textContent = SD_LABELS.NOT_LOADED;
       }
@@ -184,7 +186,7 @@
       } catch (error) {
         console.error('Error fetching status:', error);
         document.getElementById('sd-space').textContent = SD_LABELS.ERROR;
-        document.getElementById('fast-status-duration').textContent = 'Error';
+        document.getElementById('fast-status-duration').textContent = tl('Error');
       } finally {
         if (!sdLoading) {
           setSdButtonState(true);
@@ -202,7 +204,7 @@
       button.disabled = true;
       button.textContent = SD_LABELS.LOADING;
       document.getElementById('sd-space').textContent = SD_LABELS.LOADING;
-      document.getElementById('full-status-duration').textContent = 'Loading...';
+      document.getElementById('full-status-duration').textContent = SD_LABELS.LOADING;
 
       const start = performance.now();
 
@@ -220,7 +222,7 @@
         button.disabled = false;
         button.textContent = SD_LABELS.LOAD_BUTTON;
         document.getElementById('sd-space').textContent = SD_LABELS.ERROR;
-        document.getElementById('full-status-duration').textContent = 'Error';
+        document.getElementById('full-status-duration').textContent = tl('Error');
       } finally {
         sdLoading = false;
       }

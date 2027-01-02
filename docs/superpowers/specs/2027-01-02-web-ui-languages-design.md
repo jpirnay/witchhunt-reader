@@ -1,7 +1,7 @@
 # The web interface in the reader's language: design
 
-Issue #1546 (notoriouslab). Written against master 8f60f6466. Steps 1 and 2 are built; the steps after them are open. How to
-write and translate web texts is in `docs/i18n.md`, "The web interface".
+Issue #1546 (notoriouslab). Written against master 8f60f6466. Steps 1 and 2 and the first pages of step 3 are built;
+the rest is open. How to write and translate web texts is in `docs/i18n.md`, "The web interface".
 
 ## Intent
 
@@ -125,9 +125,7 @@ look up, on every page.
 needs no mark that could be forgotten, and the page still has the English one: a link such as `/settings?q=dictionary`
 finds its settings in every language.
 
-One thing the next steps need:
-
-- Dates and numbers should use `TEXTS.lang || undefined` as their locale: the page's language, or the browser's as today.
+Dates and numbers use `LOCALE` (`Texts.html.inc`): the page's language, or the browser's where the page is in English.
 
 ## Steps
 
@@ -142,9 +140,9 @@ Each step is a PR of its own and leaves the pages working.
    switch and the start page, in the five languages. The bar now goes on in a second row where its links do not fit: in
    German and Russian the last ones were cut off.
 2. **Settings. Built**: the 181 explanations and the page's own texts, 240 in all, in German, Japanese and Russian. The
-   Chinese ones are offered to notoriouslab, who proposed the whole.
-3. **The smaller pages**, one PR each: Reading Stats, System Info, Diagnostics, Plugins, Font Manager, Home Screen,
-   Dictionaries.
+   Chinese ones are by notoriouslab (#1559), who proposed the whole.
+3. **The smaller pages**. Reading Stats and System Info are **built**, in German, Japanese and Russian. Open: Diagnostics,
+   Plugins, Font Manager, Home Screen, Dictionaries.
 4. **The File Manager** with its dialogs, the metadata editor and the converters. It writes much of its HTML from
    scripts, so it is the most work and comes last.
 
