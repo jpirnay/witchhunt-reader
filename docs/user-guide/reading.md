@@ -229,7 +229,9 @@ Where a book's contents have parts with chapters under them, or chapters with se
 2. Press **Confirm** to jump to that chapter or section. A heading can be chosen too, open or not.
 3. *Alternatively, press **Back** to cancel and return to your current page.*
 
-<img src="../images/reader/toc.png" width="240" height="360" alt="The Select Chapter screen on an Xteink X3 for Pride and Prejudice: long chapter titles wrapped onto two lines, the current chapter highlighted, a scrollbar on the right, and Up, Down and Back/Select/Up/Down button hints.">
+| A contents without parts | A contents with parts, folded |
+| :---: | :---: |
+| <img src="../images/reader/toc.png" width="240" height="360" alt="The Select Chapter screen on an Xteink X3 for Pride and Prejudice: long chapter titles wrapped onto two lines, the current chapter highlighted, a scrollbar on the right, and Up, Down and Back/Select/Up/Down button hints."> | <img src="../images/reader/toc-folded.png" width="240" height="360" alt="The Select Chapter screen on an Xteink X3 for War and Peace: Book One is folded and ends in a plus, Book Two is open and ends in a dash with its chapters indented below it, Chapter V is highlighted, and the key hints read Back, Select and Collapse."> |
 
 ---
 
