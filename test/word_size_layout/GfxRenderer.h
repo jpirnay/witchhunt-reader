@@ -184,8 +184,16 @@ class GfxRenderer {
   mutable int hasGlyphCalls = 0;
   // Test seam: the characters a font lacks. Null: LATIN_FONT's alone.
   inline static bool (*lacks)(int fontId, uint32_t cp) = nullptr;
+  int compactFont = -1;
+  // compactFont's italic keeps the full-width marks and lacks only the characters between them, as font-family-compact
+  // leaves one. False: it has nothing beyond Latin.
+  bool compactKeepsMarks = false;
   bool hasGlyph(const int fontId, const uint32_t cp, const EpdFontFamily::Style style) const {
     ++hasGlyphCalls;
+    if (fontId == compactFont && (style & EpdFontFamily::ITALIC) && cp >= 0x300 &&
+        !(compactKeepsMarks && CjkPunctuation::classOf(cp) != CjkPunctuation::Class::None)) {
+      return false;
+    }
     if (scanning) hasGlyphQueries.emplace_back(cp, style);  // only a scan test pays for the allocation
     if (lacks != nullptr && lacks(fontId, cp)) return false;
     return fontId != LATIN_FONT || cp < 0x2E80;

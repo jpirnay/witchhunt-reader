@@ -1,5 +1,6 @@
-// One-line explanations for the Settings page, in English: the setting names come from the
-// reader in its own language, these do not. Written from USER_GUIDE.md and, where the guide says
+// One-line explanations for the Settings page, in English. Their translations are in texts/<language>.json, like
+// those of every web text (docs/i18n.md, "The web interface"); every value here is one. Written as JSON, which
+// scripts/web_texts.py reads. Written from USER_GUIDE.md and, where the guide says
 // nothing, from the code. Keyed by the setting's JSON key; categories and sections by their English
 // name (categoryEn and subcategoryEn of GET /api/settings), matched without regard to case. A setting
 // missing here simply shows no explanation, so a new setting needs a line added here too.
@@ -26,7 +27,7 @@ const SETTINGS_HELP = {
     "Up Button": "The page-back side key (Volume Up / Up on devices that have one).",
     "Down Button": "The page-forward side key (Volume Down / Down on devices that have one).",
     "Touch Navigation": "Touch devices only (such as the X4 Pro, LilyGo T5 S3, BOOX Picco and EEGO A4).",
-    "Swipe": "Gestures on the reading page; Built-in leaves a gesture to the screen, Ignore switches it off.",
+    "Swipe": "Gestures on the reading page; the first option leaves a gesture to the screen, Ignore switches it off.",
     "Tap": "The page has left and right columns; the middle column splits into top, centre and bottom.",
     "Long tap": "Hold a finger on a zone; the four corners answer only to a hold, on every screen.",
     "Tilt Page Turn": "Devices with a tilt sensor only (X3, X4 Classic and BOOX Picco): uses the built-in tilt sensor.",
@@ -125,8 +126,8 @@ const SETTINGS_HELP = {
     "gestSwipeDownRight": "Action for swiping down in the right edge column; by default the light gets cooler.",
     "gestSwipeInLeftZone": "Action for a sideways swipe in the left (back) column; by default skip 10 pages back.",
     "gestSwipeInRightZone": "Action for a sideways swipe in the right (forward) column; by default skip 10 pages forward.",
-    "gestTapLeft": "Action for a tap in the left column; Built-in follows Touch Page Turn (previous page by default).",
-    "gestTapRight": "Action for a tap in the right column; Built-in follows Touch Page Turn (next page by default).",
+    "gestTapLeft": "Action for a tap in the left column; the first option follows Touch Page Turn (previous page by default).",
+    "gestTapRight": "Action for a tap in the right column; the first option follows Touch Page Turn (next page by default).",
     "gestTapCentre": "Action for a tap in the centre of the page; by default it opens the reader menu.",
     "gestTapTop": "Action for a tap in the top zone of the middle column; it does nothing by default.",
     "gestTapBottom": "Action for a tap in the bottom zone of the middle column; it does nothing by default.",
@@ -135,7 +136,7 @@ const SETTINGS_HELP = {
     "gestLongTapRight": "Action for holding a finger on the right column; by default the next chapter.",
     "gestLongTapCentre": "Action for holding a finger on the centre; by default it looks the word up in the dictionary.",
     "gestLongTapTop": "Action for holding a finger on the top zone; it does nothing by default.",
-    "gestLongTapBottom": "Action for holding a finger on the bottom zone; by default it stars the page.",
+    "gestLongTapBottom": "Action for holding a finger on the bottom zone; by default it bookmarks the page.",
     "gestLongTapTopLeft": "Action for holding the top-left corner, on any screen; by default it toggles the reading light.",
     "gestLongTapTopRight": "Action for holding the top-right corner, on any screen; free to assign.",
     "gestLongTapBottomLeft": "Action for holding the bottom-left corner, on any screen; free to assign.",
@@ -164,7 +165,7 @@ const SETTINGS_HELP = {
     "firstDayOfWeek": "The day the calendar and the week's reading on Home start on.",
     "homeLayout": "Lyra Tiles' Home: Reader (book and tiles), Dashboard (clock, picture, the week's reading) or Gallery (a picture on top), or Custom, the layout saved as /.crosspoint/home.json.",
     "clockTimezone": "Your time zone; named places follow their own daylight-saving rules, UTC offsets stay fixed.",
-    "ntpServer": "Time server asked first when the clock syncs over WiFi; leave empty to use the built-in ones.",
+    "ntpServer": "Time server asked first when the clock syncs over Wi-Fi; leave empty to use the built-in ones.",
     "useWeather": "Turns the weather feature on or off; off removes the weather panel from the Home screen and More.",
     "koServerUrl": "Address of the sync server; leave empty to use the free public server sync.koreader.rocks.",
     "koUsername": "Your sync account name; create one with Register in the device's KOReader Sync settings.",

@@ -13,7 +13,8 @@ sees and does on the device.
 > between page turns the same day, against `57c17e41b`. The row on characters the reading font lacks was added on
 > 2026-12-25, against `bc9d22c67`. For Witch Reader 2.60 the rows that either project has changed since were checked
 > again the same day, against the same commit. The rows on options for a book from Home and on filling pages were added on
-> 2027-01-01, against `c6539a7ca`. The boards row, the speed on the X3 and the pictures of
+> 2027-01-01, against `c6539a7ca`, and the one on the language of the web interface on 2027-01-02, against
+> `c25071c9c`. The boards row, the speed on the X3 and the pictures of
 > both under [Rendering comparisons](#rendering-comparisons) are from 2026-12-28, against `82bb8a3cb`; seven pictures of
 > Witch Reader were taken anew on 2026-12-29. The bidi and shaping figures and the speed on the other boards were not
 > measured again: they are from November 2026.
@@ -95,7 +96,7 @@ and heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and
 | Publisher fonts (the book's embedded fonts) | ✅ body text, accents or both, on every board; Gothic beside Mincho from the installed Noto pair | ⚠️ boards with PSRAM only: all but the body font (the default), or all text |
 | A font of your choice in menus and titles | ❌ only their size, Normal or Large | ✅ a suitable family from the card |
 | A reading font drawn heavier | ✅ Font Weight, three steps, for TTF and OTF fonts and a book's own | ❌ |
-| Characters the reading font lacks | ✅ drawn from a font you choose (Backup Font) or the built-in Noto Sans; a `.cpfont` font takes Noto Sans only | ⚠️ filled from Noto Sans when a downloadable font is built, not on the reader |
+| Characters the reading font lacks | ✅ drawn from a font you choose (Backup Font) or the built-in Noto Sans, those only its italic lacks from its upright style; a `.cpfont` font takes Noto Sans only | ⚠️ filled from Noto Sans when a downloadable font is built, not on the reader |
 | A book in another script picks a font of that script | ✅ uses an installed family, or offers to download one | ❌ choose the font by hand |
 
 **Both have:** font downloads on the device, `.cpfont` fonts from the SD card in the sizes they were
@@ -120,6 +121,7 @@ OpenType files on ESP32-S3 boards. On the X3 and X4, see [Memory](#memory).
 | CJK emphasis dots (`text-emphasis`) | ✅ all 10 filled/open styles | ❌ |
 | Hyphenation languages | ✅ 33: English built in, 32 as downloadable packs | ✅ 11, built in |
 | Interface languages | ✅ 32, including Greek, Chinese, Japanese, Korean, Hebrew, Arabic and Persian (plus Saturday week start) | ✅ 34, including Arabic, Hebrew and Persian |
+| Web interface in the reader's language | ⚠️ the start page and the Settings page, in German, Japanese and Russian; the start page in Chinese too | ❌ |
 | CJK book titles in menus | ✅ interface packs (1.6–3.3 MB downloads) | ⚠️ only when the reader font covers CJK |
 | Indic and Burmese book titles in menus | ⚠️ shaped in the last book's font, when it has the script | ❌ not shaped |
 | On-screen keyboard layouts & RTL typing | ✅ 11 layouts (incl. Greek, Hebrew, Arabic), live-joined Arabic typing + visual-to-logical RTL caret | ✅ 10 layouts (no Greek; unjoined Arabic entry) |

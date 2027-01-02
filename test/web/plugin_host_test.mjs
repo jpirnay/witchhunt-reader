@@ -59,7 +59,9 @@ class PluginLoader extends ResourceLoader {
   }
 }
 
-const page = '<!doctype html><html><body><div id="plugin-container"></div><script>' +
+const page = '<!doctype html><html><head>' +
+  fs.readFileSync(path.join(SHARED, 'Texts.html.inc'), 'utf8').replace('<script src="/js/texts.js"></script>', '') +
+  '</head><body><div id="plugin-container"></div><script>' +
   fs.readFileSync(path.join(SHARED, 'FileNames.js.inc'), 'utf8') + '\n' +
   fs.readFileSync(path.join(SHARED, 'PluginHost.js.inc'), 'utf8') + '</script></body></html>';
 

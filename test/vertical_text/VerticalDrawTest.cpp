@@ -51,6 +51,50 @@ TEST(VerticalDraw, AScanPassRecordsTheEmGlyphInTheWordsStyle) {
   EXPECT_EQ("日本", r.drawCalls[0].text);
 }
 
+// An italic that leaves Han to the upright face (BackupFont) has no 一: the upright one's advance is the column's em,
+// not the ascender (16), which stands in only where neither face has it.
+TEST(VerticalDraw, AnItalicWithoutHanTakesTheUprightFacesEm) {
+  GfxRenderer full, compact;
+  compact.compactFont = kFontId;
+  compact.compactKeepsMarks = true;
+  for (GfxRenderer* const r : {&full, &compact}) {
+    r->setOrientation(GfxRenderer::Portrait);
+    r->setDrawOrientation(GfxRenderer::LandscapeCounterClockwise);
+    for (const auto style : {EpdFontFamily::ITALIC, EpdFontFamily::BOLD_ITALIC}) {
+      EXPECT_EQ(10, columnEm(*r, kFontId, style, TextScale()));
+      EXPECT_EQ(15, columnEm(*r, kFontId, style, TextScale::ratio(3, 2)));
+      drawCombinedVertical(*r, kFontId, 100, 50, "13", style, TextScale());
+      drawTextVertical(*r, kFontId, 110, 50, "。「", style, TextScale(), ColumnMarks::Standard);
+    }
+  }
+  ASSERT_EQ(6u, full.drawCalls.size());
+  ASSERT_EQ(6u, compact.drawCalls.size());
+  for (size_t i = 0; i < full.drawCalls.size(); ++i) {
+    const auto& expected = full.drawCalls[i];
+    expectCall(compact.drawCalls[i], expected.text, expected.frame, expected.x, expected.y);
+    EXPECT_EQ(expected.scale, compact.drawCalls[i].scale) << expected.text;
+    EXPECT_EQ(expected.style, compact.drawCalls[i].style) << expected.text;
+  }
+}
+
+TEST(VerticalDraw, AFontWithoutHanInEitherFaceKeepsTheAscenderAsItsEm) {
+  const GfxRenderer r;
+  EXPECT_EQ(16, columnEm(r, GfxRenderer::LATIN_FONT, EpdFontFamily::REGULAR, TextScale()));
+  EXPECT_EQ(16, columnEm(r, GfxRenderer::LATIN_FONT, EpdFontFamily::ITALIC, TextScale()));
+}
+
+// The scan pass must record the 一 the draw pass will measure with: the upright face's.
+TEST(VerticalDraw, AScanPassRecordsTheUprightEmGlyphForAnItalicWithoutHan) {
+  GfxRenderer r;
+  r.scanning = true;
+  r.compactFont = kFontId;
+  r.compactKeepsMarks = true;
+  drawTextVertical(r, kFontId, 100, 50, "。", EpdFontFamily::BOLD_ITALIC, TextScale(), ColumnMarks::Standard);
+  bool askedForOneInBold = false;
+  for (const auto& q : r.hasGlyphQueries) askedForOneInBold |= q.first == 0x4E00 && q.second == EpdFontFamily::BOLD;
+  EXPECT_TRUE(askedForOneInBold);
+}
+
 TEST(VerticalDraw, AScaledColumnRoundsOnceAsLayoutDoes) {
   GfxRenderer r;
   r.setOrientation(GfxRenderer::Portrait);

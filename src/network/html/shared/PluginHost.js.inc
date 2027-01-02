@@ -59,9 +59,9 @@ async function withHostApproval(plugin, request) {
     if (!refused || !refused.host || asked.includes(refused.host) || asked.length >= 4) return r;
     asked.push(refused.host);
     const label = plugin.title || plugin.name;
-    if (!window.confirm('Allow the plugin "' + label + '" to connect to ' + refused.host + '?\n\n' +
-                        (asked.length > 1 ? 'Its request is redirected there. ' : '') +
-                        'The device will reach this host on the plugin\'s behalf. You can take this back on the Plugins page.')) {
+    if (!window.confirm(tl('Allow the plugin "{plugin}" to connect to {host}?', { plugin: label, host: refused.host }) +
+                        '\n\n' + (asked.length > 1 ? tl('Its request is redirected there.') + ' ' : '') +
+                        tl('The device will reach this host on the plugin\'s behalf. You can take this back on the Plugins page.'))) {
       return r;
     }
     const saved = await fetch('/api/plugins/hosts', {
@@ -112,8 +112,8 @@ async function loadPlugins(mount) {
 
     const missing = missingCapabilities(p);
     if (missing.length) {
-      showPluginError(container, p, 'needs ' + missing.join(', ') +
-        ', which this firmware does not provide.');
+      showPluginError(container, p, tl('This plugin needs {features}, which this firmware does not provide.',
+        { features: missing.join(', ') }));
       continue;
     }
 
@@ -131,7 +131,7 @@ async function loadPlugins(mount) {
       }
       CrossPoint._pending(container, makePluginApi(p));
     } catch (e) {
-      showPluginError(container, p, 'failed to load: ' + ((e && e.message) || e));
+      showPluginError(container, p, tl('This plugin failed to load: {error}', { error: (e && e.message) || e }));
     }
   }
 }
@@ -235,11 +235,11 @@ function makePluginApi(p) {
   };
 }
 
-function showPluginError(container, plugin, detail) {
+function showPluginError(container, plugin, text) {
   const title = document.createElement('h2');
   title.textContent = plugin.title || plugin.name;
   const msg = document.createElement('p');
   msg.className = 'plugin-error';
-  msg.textContent = 'This plugin ' + detail;
+  msg.textContent = text;
   container.replaceChildren(title, msg);
 }

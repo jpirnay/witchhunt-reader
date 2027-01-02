@@ -1,6 +1,6 @@
 # The web interface in the reader's language: design
 
-Issue #1546 (notoriouslab). Written against master 8f60f6466. Step 1 is built; the steps after it are open. How to
+Issue #1546 (notoriouslab). Written against master 8f60f6466. Steps 1 and 2 are built; the steps after them are open. How to
 write and translate web texts is in `docs/i18n.md`, "The web interface".
 
 ## Intent
@@ -121,9 +121,12 @@ translation. `web_preview.py --language pseudo` puts every text that can be tran
 without them was forgotten. `test/web/web_texts_test.mjs` compares the texts the tool finds with those a browser would
 look up, on every page.
 
-Two things the next steps need:
+`SettingsHelp.js.inc` is a table of texts, which the tool reads as a whole. It stays plain data, so a new explanation
+needs no mark that could be forgotten, and the page still has the English one: a link such as `/settings?q=dictionary`
+finds its settings in every language.
 
-- `SettingsHelp.js.inc` is a table of texts. The tool has to read it as a whole, because `tl()` takes only literals.
+One thing the next steps need:
+
 - Dates and numbers should use `TEXTS.lang || undefined` as their locale: the page's language, or the browser's as today.
 
 ## Steps
@@ -138,7 +141,8 @@ Each step is a PR of its own and leaves the pages working.
 1. **The mechanism. Built**: build, server, page script, tool and checks, with the navigation bar, the colour mode
    switch and the start page, in the five languages. The bar now goes on in a second row where its links do not fit: in
    German and Russian the last ones were cut off.
-2. **Settings**: the 181 explanations and the page's own texts.
+2. **Settings. Built**: the 181 explanations and the page's own texts, 240 in all, in German, Japanese and Russian. The
+   Chinese ones are offered to notoriouslab, who proposed the whole.
 3. **The smaller pages**, one PR each: Reading Stats, System Info, Diagnostics, Plugins, Font Manager, Home Screen,
    Dictionaries.
 4. **The File Manager** with its dialogs, the metadata editor and the converters. It writes much of its HTML from

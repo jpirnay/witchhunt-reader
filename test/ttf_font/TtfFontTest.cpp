@@ -2936,10 +2936,22 @@ TEST_F(TtfFontTest, BoldItalicIsEmboldenedFromTheItalicWhenThereIsOne) {
   ASSERT_NE(nullptr, font);
   EXPECT_TRUE(font->synthetic(kBold));
   EXPECT_TRUE(font->synthetic(kBoldItalic));
+  ASSERT_NE(nullptr, font->font(kBoldItalic));
   for (uint8_t s = 0; s < 4; ++s) EXPECT_FALSE(font->slanted(s)) << int{s};
   expectDrawnAs(emboldened(files[kRegular].bytes, 'W', 14), *font, kBold, font->glyph(kBold, 'W'));
   expectDrawnAs(emboldened(files[kItalic].bytes, 'W', 14), *font, kBoldItalic, font->glyph(kBoldItalic, 'W'));
   expectDrawnAs(reference(files[kItalic].bytes, 'W', 14), *font, kItalic, font->glyph(kItalic, 'W'));
+}
+
+TEST_F(TtfFontTest, NativeBoldItalicCanUseRegularWhenThereIsNoBoldFile) {
+  files[kBold].bytes.clear();
+  const auto font = open();
+  ASSERT_NE(nullptr, font);
+  ASSERT_EQ(nullptr, font->font(kBold));
+  ASSERT_NE(nullptr, font->font(kBoldItalic));
+  const EpdFontFamily family(font->font(0), font->font(1), font->font(2), font->font(3));
+  EXPECT_EQ(font->font(kBoldItalic)->data, family.getData(EpdFontFamily::BOLD_ITALIC));
+  EXPECT_EQ(family.getData(EpdFontFamily::REGULAR), family.getData(EpdFontFamily::BOLD));
 }
 
 TEST_F(TtfFontTest, AFamilyWithABoldFileIsNeverEmboldened) {

@@ -109,6 +109,38 @@ Good to know:
 - **A whole book in another script** takes an installed Noto family of its script for all of its text when your font has none of its letters (see **[Reading Fonts](#reading-fonts)**), whatever the Backup Font is.
 - It works in EPUB, TXT and Markdown books. After you change it, each chapter is prepared once more when you open it; your place is kept.
 
+#### Smaller Files for a Font with Chinese and Latin Letters
+
+Some TrueType and OpenType families, such as [GenKiMin EB Garamond](https://github.com/sungyachang/GenKiMin-EBGaramond), combine Chinese characters with Latin letters that have real italics. The italic files often contain a second copy of each Chinese character. Removing these duplicates saves space while keeping the Latin italics. The same approach works for Japanese and Korean.
+
+In EPUB, TXT and Markdown, the reader tries Italic then Regular for each character, or Bold Italic then Bold (Regular if there is no Bold). It repeats this check in each Backup Font before moving to the next family. Chinese characters drawn upright may lose the visible emphasis of italics.
+
+**When it helps**
+
+- If the italic files are about as large as the upright ones, you can save space on the card. The four files of GenKiMin EB Garamond TW shrink from about 61 MB to 32 MB.
+- If the upload page says the family is too large for the reader's font area, compacting can help when an italic file is too large. The reader maps one style at a time, so only the largest style needs to fit. Compacting leaves Regular and Bold complete.
+
+**When you can skip it**
+
+- The family has no italic files, like the Noto families in the Font Manager. The reader can slant the upright letters itself.
+- You just want to combine a Latin font and a Chinese font. Choose the Latin font as your reading font and the Chinese one as your Backup Font.
+
+**How to make a compact family**
+
+[font-family-compact v0.2.0](https://github.com/sungyachang/font-family-compact/releases/tag/v0.2.0) runs on your computer. These steps use Python 3.11 or later, Git and [pipx](https://pipx.pypa.io/). Other installation options are available in [English](https://github.com/sungyachang/font-family-compact/blob/v0.2.0/README.md) and [繁體中文](https://github.com/sungyachang/font-family-compact/blob/v0.2.0/README.zh-TW.md).
+
+1. Install the tool with `pipx install git+https://github.com/sungyachang/font-family-compact.git@v0.2.0`.
+2. Put the family's static `.ttf` or `.otf` files together in a folder called `MyFont`. Regular and Italic are enough. Include Bold and Bold Italic if you have them.
+3. Preview the savings with `font-family-compact MyFont --dry-run`.
+4. Run `font-family-compact MyFont -o smaller`. The tool leaves your originals untouched and writes the new family in a subfolder of `smaller`. The family name ends in “Compact”.
+5. In the [web interface](../webserver.md#8-font-manager), choose **Upload a font** and upload all the new font files together. Select the new family on the reader and check a page with both italic and bold italic text. Once satisfied, you can remove the old family from the card.
+
+Good to know:
+
+- **Keep the originals on your computer.** Witch Reader 2.60 and earlier and readers without this fallback can show � for the removed characters.
+- The default settings keep Chinese glyphs whose outlines or metrics differ, including genuinely slanted glyphs. Such families may shrink very little.
+- Check the font's licence before modifying it or sharing the smaller files.
+
 ### Interface Packs (CJK Titles)
 
 The menu fonts hold Latin, Cyrillic, Greek, Hebrew and Arabic letters. Arabic, Persian and Urdu titles, authors and chapter names are joined and run right to left in every menu font, with no download: vowel marks are centred over their letter, and lam-alef is the only ligature. For book titles, authors and chapter names in other scripts, on the screens outside a book, the Font Manager offers interface packs. They install like a font, are not offered as reading fonts, and are left out of **Download All**.

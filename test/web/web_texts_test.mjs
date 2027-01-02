@@ -118,6 +118,91 @@ const welcome = resolve(fs.readFileSync(path.join(HTML_DIR, 'WelcomePage.html'),
   same(document.documentElement.lang, 'en', 'start page: and it says so');
 }
 
+// --- the Settings page, translated as a whole too ---------------------------------------------------------------------
+
+const settingsPage = resolve(fs.readFileSync(path.join(HTML_DIR, 'SettingsPage.html'), 'utf8'), HTML_DIR);
+const HELP = new Function(fs.readFileSync(path.join(HTML_DIR, 'shared', 'SettingsHelp.js.inc'), 'utf8') + '\nreturn SETTINGS_HELP;')();
+
+// The page with `table` as its texts, and a reader that has every setting with an explanation, two networks and a
+// server. What the reader sends is written in digits, so that every word on the page is one of its own.
+async function openSettings(table, search = '') {
+  const categories = Object.keys(HELP.categories), sections = Object.keys(HELP.sections).filter((name) => name !== 'Downloads');
+  const rows = Object.keys(HELP.settings).map((key, i) => ({
+    key, name: '1', type: 'toggle', value: 0,
+    category: '2', categoryEn: categories[i % categories.length],
+    subcategory: i < sections.length * categories.length && i % categories.length === 0 ? '3' : '',
+    subcategoryEn: i % categories.length === 0 ? sections[i / categories.length] || '' : ''
+  }));
+  rows.push({ key: 'koPassword2', name: '1', type: 'string', obfuscated: true, isSet: true, category: '2', categoryEn: categories[0] });
+  const answers = {
+    '/api/settings': rows,
+    '/api/wifi': [{ ssid: '4', hasPassword: true, isLastConnected: true }, { ssid: '5', hasPassword: false }],
+    '/api/opds': [{ name: '6', url: 'https://6/', username: '', hasPassword: true }],
+    '/api/plugins': [{ name: '7', requires: ['8'] }]
+  };
+  const script = typeof table === 'string' ? table : 'window.WEB_TEXTS=' + JSON.stringify(table);
+  const { window } = new JSDOM(settingsPage.replaceAll('%%CROSSPOINT%%', '9').replace(TEXTS_JS, () => `<script>${script}</script>`), {
+    url: 'http://reader/settings' + search, runScripts: 'dangerously', virtualConsole: new VirtualConsole(),
+    beforeParse(w) {
+      w.scrollTo = () => {};
+      // It answers every question and refuses every change.
+      w.fetch = (address, options) => Promise.resolve(address in answers && !options
+        ? { ok: true, status: 200, json: () => Promise.resolve(answers[address]) }
+        : { ok: false, status: 500, text: () => Promise.resolve('') });
+    }
+  });
+  await settled();
+  return window;
+}
+
+// The words under `root` that did not come from a translation: its texts, and the attributes a reader sees or hears.
+function untranslated(root) {
+  const words = [];
+  const say = (text) => { if (/[A-Za-z]{2}/.test(text) && !/^\s*\[[\s\S]*\]\s*$/.test(text)) words.push(text.trim()); };
+  (function walk(node) {
+    if (node.nodeType === 3) say(node.data);
+    if (node.nodeType !== 1 || /^(SCRIPT|STYLE)$/.test(node.tagName) || node.getAttribute('translate') === 'no') return;
+    for (const name of ['title', 'placeholder', 'aria-label', 'alt']) say(node.getAttribute(name) || '');
+    // A sentence with a link is one text: its brackets stand around both.
+    if (/^\[[\s\S]*\]$/.test(node.textContent.trim()) && !node.querySelector('[class]')) return;
+    node.childNodes.forEach(walk);
+  })(root);
+  return words.filter((text) => text !== 'https://example.com/opds');
+}
+
+{
+  const window = await openSettings(pseudo.stdout);
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const shown = new Set([...document.querySelectorAll('.setting-help, .section-help, .panel-head p')].map((node) => node.textContent));
+  const help = [...Object.values(HELP.categories), ...Object.values(HELP.sections), ...Object.values(HELP.settings)];
+  const missing = help.filter((text) => text !== HELP.sections.Downloads && !shown.has(`[${text}]`));
+  check(help.length > 180 && !missing.length, `settings: ${help.length} explanations ask for their translation` + missing.map((text) => '\n     ' + text).join(''));
+  same(document.title, '[Settings] - 9', 'settings: the title names the page in the language');
+  same(document.documentElement.lang, 'en-XA', 'settings: it says which language it is in');
+
+  // Everything the page can show without an answer going wrong: forms opened, a change, a search without a result.
+  for (const button of document.querySelectorAll('#wifiList > button, #opdsList button')) if (button.textContent.includes('+')) button.click();
+  check($('wifi-new') && $('opds-new'), 'settings: the forms for a new network and server open');
+  $('set-' + Object.keys(HELP.settings)[0]).click();
+  same($('saveSummary').textContent, '[1 unsaved change]', 'settings: one change');
+  $('set-' + Object.keys(HELP.settings)[1]).click();
+  same($('saveSummary').textContent, '[2 unsaved changes]', 'settings: two changes');
+  $('search').value = '0000';
+  $('search').dispatchEvent(new window.Event('input'));
+  same(untranslated(document.body).join('|'), '', 'settings: every word on the page asks for its translation');
+  $('saveBtn').click();
+  await settled();
+  same($('toast').textContent, '[Could not save: [the reader refused the change]]', 'settings: a failed save is told in the language');
+}
+{
+  // A link made for the English page finds its settings in every language.
+  const german = { lang: 'de', texts: { [HELP.settings.gestLongTapText]: 'Schlägt das Wort nach.' } };
+  const found = async (search) => [...(await openSettings(german, search)).document.querySelectorAll('.setting[data-key]:not(.hidden)')].map((row) => row.dataset.key);
+  check((await found('?q=dictionary')).includes('gestLongTapText'), 'settings: /settings?q=dictionary finds its settings in German');
+  same((await found('?q=nach.')).join(), 'gestLongTapText', 'settings: and a search in German finds a German explanation');
+}
+
 // --- a page whose own texts are still English ------------------------------------------------------------------------
 
 {
@@ -249,6 +334,21 @@ for (const name of languages) {
   refuses('"Forgotten" has no data-tl', 'a text without a mark on a page that is done');
   page('<p translate="no">Forgotten</p><p data-tl>Known</p><p>📚 %%CROSSPOINT%% 12</p>', ' data-tl-page');
   accepts('names, marks, symbols and the product name on a page that is done');
+
+  page('<title>Known - %%CROSSPOINT%%</title><p data-tl>Known</p>', ' data-tl-page');
+  accepts('a title that names the page as its texts do');
+  page('<title>Other - %%CROSSPOINT%%</title><p data-tl>Known</p>', ' data-tl-page');
+  refuses('"Other - %%CROSSPOINT%%" has no data-tl', 'a title with a name that no text has');
+
+  // The table of explanations is plain data, and a page passes its entries to tl().
+  const help = path.join(html, 'shared', 'SettingsHelp.js.inc');
+  fs.writeFileSync(help, '// Explanations.\nconst SETTINGS_HELP = {\n  "a": { "x": "First" },\n  "b": { "y": "Second" }\n};\n');
+  page('<script>tl(SETTINGS_HELP.a[key]); tl(lookup(SETTINGS_HELP.b, key));</script>');
+  accepts('texts from the table');
+  same(run('--list').stdout.trim().split(/\n\s*/).join('|'), 'SettingsHelp.js.inc:x|First|SettingsHelp.js.inc:y|Second', 'every value of the table is a text');
+  fs.writeFileSync(help, "const SETTINGS_HELP = { a: 'First' };\n");
+  refuses('has to be JSON', 'a table the tool cannot read');
+  fs.rmSync(help);
 
   // An update keeps what is there, adds what is new and names the text it may have come from.
   german({ 'The file was uploaded': 'Die Datei wurde hochgeladen', 'Known': 'Bekannt' });

@@ -18,6 +18,10 @@ constexpr uint32_t kColonCodepoint = 0xFF1A;
 constexpr char kColonUtf8[] = "\xEF\xBC\x9A";
 constexpr char kSemicolonUtf8[] = "\xEF\xBC\x9B";
 
+// The style whose 一 measures the em of `style`: its own, else the upright one, to which an italic file may leave its
+// Han characters while it keeps the marks (BackupFont). False, with `style` as it was, when neither has 一.
+bool emGlyphStyle(const GfxRenderer& renderer, int fontId, EpdFontFamily::Style& style);
+
 // The em of vertical drawing for fontId at scale: the advance of 一, else the ascender (a font without CJK).
 int columnEm(const GfxRenderer& renderer, int fontId, EpdFontFamily::Style style, TextScale scale);
 

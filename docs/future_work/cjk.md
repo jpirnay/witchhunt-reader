@@ -293,6 +293,3 @@ fit.
   store open it always says yes, so the load has to leave out the same styles (`SdCardFontManager::loadTtf()`).
 - Next step: say on screen that a family copied by hand does not fit; today it gets no message at all. Then load Regular
   and Bold where four do not fit, once a font turns up that needs it.
-- Characters that only the family's Regular has, in an italic passage, are the work of the reporter's own pull request
-  (#1317). To look at with it: each different character that a style lacks takes a place in the glyph store's index for
-  every size (`TtfFont::hasGlyph()`); nobody has measured what that costs.

@@ -32,16 +32,23 @@ bool BackupFont::covers(const int fontId, const uint32_t cp, const unsigned char
 }
 
 uint8_t BackupFont::slotFor(const uint32_t cp, const unsigned char* const marks, const unsigned char* const end,
-                            const uint8_t wordSlot, const int wordFontId, const EpdFontFamily::Style style) const {
+                            const uint8_t wordSlot, const int wordFontId, EpdFontFamily::Style& style) const {
   if (marks == end) {
     if (cp < 0x80) return wordSlot;
     if (drawsNothing(cp)) return kAnySlot;
   }
-  if (covers(wordFontId, cp, marks, end, style)) return wordSlot;
+  const auto drawnBy = [&](const int fontId) {
+    if (covers(fontId, cp, marks, end, style)) return true;
+    const auto upright = static_cast<EpdFontFamily::Style>(style & ~EpdFontFamily::ITALIC);
+    if (upright == style || !covers(fontId, cp, marks, end, upright)) return false;
+    style = upright;
+    return true;
+  };
+  if (drawnBy(wordFontId)) return wordSlot;
   // A font without a space is one that is not loaded just now: its answers say nothing about what it has.
   if (!renderer_.hasGlyph(wordFontId, ' ', style)) return wordSlot;
   for (uint8_t n = 0; n < backups_.count; ++n) {
-    if (covers(backups_.fonts[n].fontId, cp, marks, end, style)) return slotOf(n);
+    if (drawnBy(backups_.fonts[n].fontId)) return slotOf(n);
   }
   if (cp < 0x80 || drawsNothing(cp) || renderer_.hasGlyph(wordFontId, cp, style)) return wordSlot;
   const uint32_t lookalike = fallbackGlyphCodepoint(cp);
@@ -58,7 +65,7 @@ std::span<const BackupFont::Run> BackupFont::runsOf(const std::string& word, con
   const BlockFontFamilies::Family* const family = families_ ? families_->family(fontSlot) : nullptr;
   const int wordFontId = family ? family->bodyFontId : bodyFontId_;
   runs_.clear();
-  bool anyBackup = false;
+  bool changed = false;
   const auto* const begin = reinterpret_cast<const unsigned char*>(word.c_str());
   const auto* const end = begin + word.size();
   const unsigned char* p = begin;
@@ -71,12 +78,13 @@ std::span<const BackupFont::Run> BackupFont::runsOf(const std::string& word, con
       if (!joinsTheCharacterBefore(utf8NextCodepoint(&next))) break;
       p = next;
     }
-    const uint8_t slot = slotFor(cp, marks, p, fontSlot, wordFontId, style);
-    if (slot == kAnySlot || (!runs_.empty() && runs_.back().slot == slot)) continue;
-    runs_.push_back({at, slot});
-    anyBackup |= slot != fontSlot;
+    auto effective = style;
+    const uint8_t slot = slotFor(cp, marks, p, fontSlot, wordFontId, effective);
+    if (slot == kAnySlot || (!runs_.empty() && runs_.back().slot == slot && runs_.back().style == effective)) continue;
+    runs_.push_back({at, slot, effective});
+    changed |= slot != fontSlot || effective != style;
   }
-  if (!anyBackup) return {};
+  if (!changed) return {};
   return runs_;
 }
 

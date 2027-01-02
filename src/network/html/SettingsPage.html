@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-tl-page>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -114,8 +114,8 @@
 
   <main class="page">
     <div class="page-head">
-      <h1>Settings</h1>
-      <p class="page-intro">Changes reach the reader when you save them.</p>
+      <h1 data-tl>Settings</h1>
+      <p class="page-intro" data-tl>Changes reach the reader when you save them.</p>
     </div>
 
     <div class="side-layout">
@@ -124,50 +124,50 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line>
           </svg>
-          <input type="search" id="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off">
+          <input type="search" id="search" data-tl placeholder="Search settings" aria-label="Search settings" autocomplete="off">
         </div>
-        <nav id="categoryNav" aria-label="Settings categories"></nav>
+        <nav id="categoryNav" data-tl aria-label="Settings categories"></nav>
       </aside>
 
       <div>
-        <div id="settingsPanels"><div class="loader" aria-label="Loading"></div></div>
+        <div id="settingsPanels"><div class="loader" data-tl aria-label="Loading"></div></div>
 
-        <section class="panel hidden" id="panel-wifi" data-title="Wi-Fi networks">
+        <section class="panel hidden" id="panel-wifi">
           <div class="panel-head">
-            <h2>Wi-Fi networks</h2>
-            <p>Networks the reader joins on its own. Passwords are never shown, only replaced or cleared.</p>
+            <h2 data-tl>Wi-Fi networks</h2>
+            <p data-tl>Networks the reader joins on its own. Passwords are never shown, only replaced or cleared.</p>
           </div>
           <div class="card" id="wifiList"></div>
         </section>
 
-        <section class="panel hidden" id="panel-opds" data-title="OPDS servers">
+        <section class="panel hidden" id="panel-opds">
           <div class="panel-head">
-            <h2>OPDS servers</h2>
-            <p>Online catalogs the reader can browse and download books from.</p>
+            <h2 data-tl>OPDS servers</h2>
+            <p data-tl>Online catalogs the reader can browse and download books from.</p>
           </div>
           <div id="opdsDownloads"></div>
           <div class="card" id="opdsList"></div>
         </section>
 
-        <section class="panel hidden" id="panel-plugins" data-title="Plugins">
+        <section class="panel hidden" id="panel-plugins">
           <div class="panel-head">
-            <h2>Plugins</h2>
-            <p>Settings that installed plugins add to this page. Install, switch off or remove plugins on the
+            <h2 data-tl>Plugins</h2>
+            <p data-tl>Settings that installed plugins add to this page. Install, switch off or remove plugins on the
               <a href="/plugins">Plugins</a> page.</p>
           </div>
           <div id="plugin-container"></div>
-          <p class="empty card hidden" id="pluginsEmpty">No installed plugin adds settings here.</p>
+          <p class="empty card hidden" id="pluginsEmpty" data-tl>No installed plugin adds settings here.</p>
         </section>
       </div>
     </div>
   </main>
 
-  <div class="save-bar" id="saveBar" role="region" aria-label="Unsaved changes">
+  <div class="save-bar" id="saveBar" role="region" aria-labelledby="saveSummary">
     <div class="save-bar-inner">
       <span id="saveSummary"></span>
       <div class="save-bar-actions">
-        <button type="button" class="btn" id="discardBtn">Discard</button>
-        <button type="button" class="btn btn-primary" id="saveBtn">Save changes</button>
+        <button type="button" class="btn" id="discardBtn" data-tl>Discard</button>
+        <button type="button" class="btn btn-primary" id="saveBtn" data-tl>Save changes</button>
       </div>
     </div>
   </div>
@@ -240,11 +240,11 @@
   function passwordField(id, isSet, label) {
     const input = el('input', {
       type: 'password', id, value: '', autocomplete: 'new-password',
-      placeholder: isSet ? KEPT_HINT : 'Not set', 'aria-label': label
+      placeholder: isSet ? KEPT_HINT : tl('Not set'), 'aria-label': label
     });
     if (!isSet) return [input];
     return [input, el('label', { className: 'clear-cred' }, [
-      el('input', { type: 'checkbox', id: id + '-clear' }), 'Clear the stored password'])];
+      el('input', { type: 'checkbox', id: id + '-clear' }), tl('Clear the stored password')])];
   }
 
   // undefined: keep what is stored; '': clear it; anything else: the new password.
@@ -260,9 +260,9 @@
   // points the sync server or an OPDS catalog at another server, or renames a Wi-Fi network, drops it
   // unless a new one is typed (KOReaderServerUrl::keepsLogin(), OpdsLoginScope::reaches(),
   // WifiNetworkEdit::password()). The field says so while the edit is typed, by the reader's rule.
-  const KEPT_HINT = 'Unchanged - type to replace';
-  const SERVER_DROPPED_HINT = 'Not kept for another server - type it again';
-  const RENAMED_DROPPED_HINT = 'Not kept under a new name - type it again';
+  const KEPT_HINT = tl('Unchanged - type to replace');
+  const SERVER_DROPPED_HINT = tl('Not kept for another server - type it again');
+  const RENAMED_DROPPED_HINT = tl('Not kept under a new name - type it again');
   const SYNC_PUBLIC_SERVER = 'https://sync.koreader.rocks:443';
 
   function passwordHint(id, isSet, keeps, droppedHint) {
@@ -360,7 +360,8 @@
 
   function settingRow(s, category, section, group) {
     const id = 'set-' + s.key;
-    const help = SETTINGS_HELP.settings[s.key] || '';
+    const helpEn = SETTINGS_HELP.settings[s.key] || '';
+    const help = tl(SETTINGS_HELP.settings[s.key] || '');
     const control = controlFor(s);
     const isGroup = s.type === 'enum' && useSegmented(s);
     const nameEl = isGroup
@@ -368,7 +369,8 @@
       : el('label', { className: 'setting-name', id: id + '-name', for: id, textContent: s.name });
     const row = el('div', {
       className: 'setting' + (s.type === 'toggle' ? ' is-switch' : ''),
-      dataset: { key: s.key, search: [s.name, help, section, group, category].join(' ').toLowerCase() }
+      // The English explanation too: a link such as /settings?q=dictionary finds its settings in every language.
+      dataset: { key: s.key, search: [s.name, help, helpEn, section, group, category].join(' ').toLowerCase() }
     }, [
       el('div', { className: 'setting-text' }, [nameEl, help ? el('p', { className: 'setting-help', id: id + '-help', textContent: help }) : null]),
       el('div', { className: 'setting-control' }, control)
@@ -389,7 +391,7 @@
     let card = null, rows = null, groupName = '', sectionName = '';
     const newCard = (title, titleEn) => {
       sectionName = title || '';
-      const sectionHelp = lookup(SETTINGS_HELP.sections, titleEn);
+      const sectionHelp = tl(lookup(SETTINGS_HELP.sections, titleEn));
       card = el('div', { className: 'card settings-section' }, [
         title ? el('h3', { textContent: title }) : null,
         sectionHelp ? el('p', { className: 'section-help', textContent: sectionHelp }) : null]);
@@ -414,16 +416,16 @@
   function renderSettings() {
     const host = $('settingsPanels');
     host.replaceChildren(...categories.map((cat) => {
-      const intro = lookup(SETTINGS_HELP.categories, cat.nameEn);
-      return el('section', { className: 'panel hidden', id: 'panel-' + cat.id, dataset: { title: cat.name } }, [
+      const intro = tl(lookup(SETTINGS_HELP.categories, cat.nameEn));
+      return el('section', { className: 'panel hidden', id: 'panel-' + cat.id }, [
         el('div', { className: 'panel-head' }, [el('h2', { textContent: cat.name }), intro ? el('p', { textContent: intro }) : null]),
         ...sectionCards(cat)]);
     }));
 
     const globals = OPDS_GLOBAL_KEYS.map((k) => settings.find((s) => s.key === k)).filter(Boolean);
-    $('opdsDownloads').replaceChildren(...(globals.length ? sectionCards({ name: 'OPDS servers', rows: globals.map((s, i) => {
-      const title = i === 0 ? 'Downloads' : '';
-      return Object.assign({}, s, { subcategory: title, subcategoryEn: title, submenu: '' });
+    $('opdsDownloads').replaceChildren(...(globals.length ? sectionCards({ name: tl('OPDS servers'), rows: globals.map((s, i) => {
+      const title = i === 0 ? { subcategory: tl('Downloads'), subcategoryEn: 'Downloads' } : { subcategory: '', subcategoryEn: '' };
+      return Object.assign({}, s, title, { submenu: '' });
     }) }) : []));
     if (current) show(current);
     refreshDirty();
@@ -435,13 +437,13 @@
     // The reader's categories exactly as /api/settings lists them, so a new one appears by itself;
     // then the three panels with endpoints of their own.
     $('categoryNav').replaceChildren(
-      el('div', { className: 'cat-group', textContent: 'On the reader' }),
+      el('div', { className: 'cat-group', textContent: tl('On the reader') }),
       el('div', { className: 'cat-list' }, categories.map((c) => link(c.id, c.name))),
-      el('div', { className: 'cat-group', textContent: 'Connections' }),
+      el('div', { className: 'cat-group', textContent: tl('Connections') }),
       el('div', { className: 'cat-list' }, [
-        link('wifi', 'Wi-Fi networks'),
-        link('opds', 'OPDS servers'),
-        link('plugins', 'Plugins')]));
+        link('wifi', tl('Wi-Fi networks')),
+        link('opds', tl('OPDS servers')),
+        link('plugins', tl('Plugins'))]));
   }
 
   function panelIds() { return categories.map((c) => c.id).concat(EXTRA_PANELS); }
@@ -479,7 +481,7 @@
     let any = false;
     for (const p of document.querySelectorAll('.panel')) {
       const extra = EXTRA_PANELS.includes(p.id.slice(6));
-      let panelHit = extra && words.every((w) => p.dataset.title.toLowerCase().includes(w));
+      let panelHit = extra && words.every((w) => p.querySelector('h2').textContent.toLowerCase().includes(w));
       for (const row of p.querySelectorAll('.setting[data-key]')) {
         const hit = words.every((w) => row.dataset.search.includes(w));
         row.classList.toggle('hidden', !hit);
@@ -500,7 +502,7 @@
     }
     for (const a of document.querySelectorAll('.cat-link')) a.classList.remove('active');
     if (!any) {
-      $('settingsPanels').append(el('p', { className: 'search-empty', textContent: 'No setting matches "' + $('search').value + '".' }));
+      $('settingsPanels').append(el('p', { className: 'search-empty', textContent: tl('No setting matches "{text}".', { text: $('search').value }) }));
     }
   }
 
@@ -535,7 +537,7 @@
       const panel = $('panel-' + a.dataset.panel);
       a.classList.toggle('has-changes', !!(panel && panel.querySelector('.setting.changed')));
     }
-    $('saveSummary').textContent = count === 1 ? '1 unsaved change' : count + ' unsaved changes';
+    $('saveSummary').textContent = tln(count, '{n} unsaved change', '{n} unsaved changes');
     $('saveBar').classList.toggle('show', count > 0);
   }
 
@@ -552,7 +554,7 @@
   $('discardBtn').addEventListener('click', () => {
     renderSettings();
     runSearch();
-    toast('Changes discarded.');
+    toast(tl('Changes discarded.'));
   });
 
   $('saveBtn').addEventListener('click', async () => {
@@ -560,14 +562,14 @@
     if (!Object.keys(changed).length) return;
     const btn = $('saveBtn');
     btn.disabled = true;
-    btn.textContent = 'Saving...';
+    btn.textContent = tl('Saving...');
     try {
       const r = await fetch('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(changed)
       });
-      if (!r.ok) throw new Error((await r.text()) || 'the reader refused the change');
+      if (!r.ok) throw new Error((await r.text()) || tl('the reader refused the change'));
       for (const s of settings) {
         if (!(s.key in changed)) continue;
         if (s.obfuscated) s.isSet = changed[s.key] !== '';
@@ -578,22 +580,22 @@
       if ('fontFamily' in changed || 'koServerUrl' in changed) await loadSettings();
       else renderSettings();
       runSearch();
-      toast('Settings saved.');
+      toast(tl('Settings saved.'));
     } catch (e) {
-      toast('Could not save: ' + e.message, true);
+      toast(tl('Could not save: {error}', { error: e.message }), true);
     }
     btn.disabled = false;
-    btn.textContent = 'Save changes';
+    btn.textContent = tl('Save changes');
   });
 
   async function loadSettings() {
     try {
       const r = await fetch('/api/settings');
-      if (!r.ok) throw new Error('the reader answered ' + r.status);
+      if (!r.ok) throw new Error(tl('the reader answered {status}', { status: r.status }));
       settings = await r.json();
     } catch (e) {
       $('settingsPanels').replaceChildren(el('div', { className: 'card' },
-        el('p', { className: 'empty', textContent: 'The settings could not be loaded: ' + e.message })));
+        el('p', { className: 'empty', textContent: tl('The settings could not be loaded: {error}', { error: e.message }) })));
       return;
     }
     const byName = new Map();
@@ -630,45 +632,45 @@
 
   async function post(url, body) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error((await r.text()) || 'the reader answered ' + r.status);
+    if (!r.ok) throw new Error((await r.text()) || tl('the reader answered {status}', { status: r.status }));
   }
 
   function wifiCard(net, idx) {
     const id = idx < 0 ? 'new' : String(idx);
     const save = async () => {
       const ssid = $('wifi-ssid-' + id).value.trim();
-      if (!ssid) { toast('Enter the network name.', true); return; }
+      if (!ssid) { toast(tl('Enter the network name.'), true); return; }
       const data = { ssid };
       const pass = readPassword('wifi-pass-' + id);
       if (pass !== undefined) data.password = pass;
       if (idx >= 0) data.index = idx;
-      try { await post('/api/wifi', data); toast('Network saved.'); await loadWifi(); } catch (e) { toast('Could not save: ' + e.message, true); }
+      try { await post('/api/wifi', data); toast(tl('Network saved.')); await loadWifi(); } catch (e) { toast(tl('Could not save: {error}', { error: e.message }), true); }
     };
     const remove = async () => {
-      if (!confirm('Forget the network "' + net.ssid + '"?')) return;
-      try { await post('/api/wifi/delete', { index: idx }); toast('Network forgotten.'); await loadWifi(); } catch (e) { toast('Could not remove: ' + e.message, true); }
+      if (!confirm(tl('Forget the network "{name}"?', { name: net.ssid }))) return;
+      try { await post('/api/wifi/delete', { index: idx }); toast(tl('Network forgotten.')); await loadWifi(); } catch (e) { toast(tl('Could not remove: {error}', { error: e.message }), true); }
     };
     return el('div', { className: 'item-card', id: 'wifi-' + id }, [
-      el('div', { className: 'item-head' }, [idx < 0 ? 'New network' : net.ssid,
-        net.isLastConnected ? el('span', { className: 'badge', textContent: 'Last connected' }) : null]),
+      el('div', { className: 'item-head' }, [idx < 0 ? tl('New network') : net.ssid,
+        net.isLastConnected ? el('span', { className: 'badge', textContent: tl('Last connected') }) : null]),
       el('div', { className: 'rows' }, [
-        field('Network name (SSID)', el('input', { type: 'text', id: 'wifi-ssid-' + id, value: net.ssid || '',
+        field(tl('Network name (SSID)'), el('input', { type: 'text', id: 'wifi-ssid-' + id, value: net.ssid || '',
           oninput: (e) => passwordHint('wifi-pass-' + id, net.hasPassword, e.target.value.trim() === net.ssid, RENAMED_DROPPED_HINT) })),
-        field('Password', passwordField('wifi-pass-' + id, net.hasPassword, 'Password'))]),
+        field(tl('Password'), passwordField('wifi-pass-' + id, net.hasPassword, tl('Password')))]),
       el('div', { className: 'item-actions' }, [
-        idx < 0 ? el('button', { type: 'button', className: 'btn', textContent: 'Cancel', onclick: renderWifi })
-          : el('button', { type: 'button', className: 'btn btn-danger', textContent: 'Forget', onclick: remove }),
-        el('button', { type: 'button', className: 'btn btn-primary', textContent: 'Save', onclick: save })])]);
+        idx < 0 ? el('button', { type: 'button', className: 'btn', textContent: tl('Cancel'), onclick: renderWifi })
+          : el('button', { type: 'button', className: 'btn btn-danger', textContent: tl('Forget'), onclick: remove }),
+        el('button', { type: 'button', className: 'btn btn-primary', textContent: tl('Save'), onclick: save })])]);
   }
 
   function renderWifi() {
-    const add = el('button', { type: 'button', className: 'btn', textContent: '+ Add a network', onclick: () => {
+    const add = el('button', { type: 'button', className: 'btn', textContent: tl('+ Add a network'), onclick: () => {
       if ($('wifi-new')) return;
       add.before(wifiCard({ ssid: '', hasPassword: false }, -1));
       $('wifi-ssid-new').focus();
     } });
     $('wifiList').replaceChildren(
-      ...(wifiNetworks.length ? wifiNetworks.map(wifiCard) : [el('p', { className: 'empty', textContent: 'No networks saved yet.' })]),
+      ...(wifiNetworks.length ? wifiNetworks.map(wifiCard) : [el('p', { className: 'empty', textContent: tl('No networks saved yet.') })]),
       add);
   }
 
@@ -694,40 +696,40 @@
       const pass = readPassword('opds-pass-' + id);
       if (pass !== undefined) data.password = pass;
       if (idx >= 0) data.index = idx;
-      try { await post('/api/opds', data); toast('Server saved.'); await loadOpds(); } catch (e) { toast('Could not save: ' + e.message, true); }
+      try { await post('/api/opds', data); toast(tl('Server saved.')); await loadOpds(); } catch (e) { toast(tl('Could not save: {error}', { error: e.message }), true); }
     };
     const remove = async () => {
-      if (!confirm('Remove the server "' + (srv.name || srv.url) + '"?')) return;
-      try { await post('/api/opds/delete', { index: idx }); toast('Server removed.'); await loadOpds(); } catch (e) { toast('Could not remove: ' + e.message, true); }
+      if (!confirm(tl('Remove the server "{name}"?', { name: srv.name || srv.url }))) return;
+      try { await post('/api/opds/delete', { index: idx }); toast(tl('Server removed.')); await loadOpds(); } catch (e) { toast(tl('Could not remove: {error}', { error: e.message }), true); }
     };
     return el('div', { className: 'item-card', id: 'opds-' + id }, [
-      el('div', { className: 'item-head' }, idx < 0 ? 'New server' : (srv.name || srv.url)),
+      el('div', { className: 'item-head' }, idx < 0 ? tl('New server') : (srv.name || srv.url)),
       el('div', { className: 'rows' }, [
-        field('Name', el('input', { type: 'text', id: 'opds-name-' + id, value: srv.name || '' })),
+        field(tl('Name'), el('input', { type: 'text', id: 'opds-name-' + id, value: srv.name || '' })),
         // A save stores a URL without a scheme as https (OpdsServerValidation::normalizeUrl()); one stored
         // without, from before that, is read as http.
-        field('Catalog URL', el('input', { type: 'text', id: 'opds-url-' + id, value: srv.url || '', placeholder: 'https://example.com/opds',
+        field(tl('Catalog URL'), el('input', { type: 'text', id: 'opds-url-' + id, value: srv.url || '', placeholder: 'https://example.com/opds',
           oninput: (e) => passwordHint('opds-pass-' + id, srv.hasPassword,
             sameServer(serverOf(srv.url || '', 'http'), serverOf(e.target.value, 'https')), SERVER_DROPPED_HINT) })),
-        field('Username', el('input', { type: 'text', id: 'opds-user-' + id, value: srv.username || '', autocomplete: 'off' })),
-        field('Password', passwordField('opds-pass-' + id, srv.hasPassword, 'Password'))]),
+        field(tl('Username'), el('input', { type: 'text', id: 'opds-user-' + id, value: srv.username || '', autocomplete: 'off' })),
+        field(tl('Password'), passwordField('opds-pass-' + id, srv.hasPassword, tl('Password')))]),
       el('div', { className: 'item-actions' }, [
-        idx < 0 ? el('button', { type: 'button', className: 'btn', textContent: 'Cancel', onclick: renderOpds })
-          : el('button', { type: 'button', className: 'btn btn-danger', textContent: 'Remove', onclick: remove }),
-        el('button', { type: 'button', className: 'btn btn-primary', textContent: 'Save', onclick: save })])]);
+        idx < 0 ? el('button', { type: 'button', className: 'btn', textContent: tl('Cancel'), onclick: renderOpds })
+          : el('button', { type: 'button', className: 'btn btn-danger', textContent: tl('Remove'), onclick: remove }),
+        el('button', { type: 'button', className: 'btn btn-primary', textContent: tl('Save'), onclick: save })])]);
   }
 
   function renderOpds() {
     const full = opdsServers.length >= MAX_OPDS_SERVERS;
     const add = el('div', { className: 'add-row' }, [
-      el('button', { type: 'button', className: 'btn', textContent: '+ Add a server', disabled: full, onclick: () => {
+      el('button', { type: 'button', className: 'btn', textContent: tl('+ Add a server'), disabled: full, onclick: () => {
         if ($('opds-new')) return;
         add.before(opdsCard({}, -1));
         $('opds-name-new').focus();
       } }),
-      full ? el('span', { className: 'muted', textContent: 'The reader keeps at most ' + MAX_OPDS_SERVERS + ' servers.' }) : null]);
+      full ? el('span', { className: 'muted', textContent: tl('The reader keeps at most {max} servers.', { max: MAX_OPDS_SERVERS }) }) : null]);
     $('opdsList').replaceChildren(
-      ...(opdsServers.length ? opdsServers.map(opdsCard) : [el('p', { className: 'empty', textContent: 'No servers yet.' })]),
+      ...(opdsServers.length ? opdsServers.map(opdsCard) : [el('p', { className: 'empty', textContent: tl('No servers yet.') })]),
       add);
   }
 
