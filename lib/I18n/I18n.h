@@ -51,6 +51,10 @@ class I18n {
 
   const char* operator[](StrId id) const { return get(id); }
 
+  /// The English text of `id`, whatever the language: a name for programs (the web API's `categoryEn`), not for the
+  /// reader. Always from the image, so it stays valid across a language change.
+  static const char* english(StrId id);
+
   Language getLanguage() const { return _language; }
   void setLanguage(Language lang);
   const char* getLanguageCode(Language lang) const;

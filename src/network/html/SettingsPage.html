@@ -184,7 +184,7 @@
   const EXTRA_PANELS = ['wifi', 'opds', 'plugins'];
 
   let settings = [];      // as GET /api/settings sent them; value is what the reader holds
-  let categories = [];    // [{id, name, rows}], in the order the reader lists them
+  let categories = [];    // [{id, name, nameEn, rows}], in the order the reader lists them
   let current = '';       // id of the panel shown
 
   const $ = (id) => document.getElementById(id);
@@ -219,6 +219,12 @@
     for (const k in map) if (k.toLowerCase() === lower) return map[k];
     return '';
   }
+
+  // The reader sends the names of categories and sections in its own language and, beside them, in English.
+  // The page shows the first and goes by the second: for the explanations, the panel ids, and a row without
+  // a category. An answer without the English ones (an older firmware behind scripts/web_preview.py) still shows.
+  const categoryEn = (s) => s.categoryEn || s.category;
+  const subcategoryEn = (s) => s.subcategoryEn || s.subcategory;
 
   function slug(name, index) {
     const s = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -380,9 +386,9 @@
   function sectionCards(cat) {
     const cards = [];
     let card = null, rows = null, groupName = '', sectionName = '';
-    const newCard = (title) => {
+    const newCard = (title, titleEn) => {
       sectionName = title || '';
-      const sectionHelp = lookup(SETTINGS_HELP.sections, title);
+      const sectionHelp = lookup(SETTINGS_HELP.sections, titleEn);
       card = el('div', { className: 'card settings-section' }, [
         title ? el('h3', { textContent: title }) : null,
         sectionHelp ? el('p', { className: 'section-help', textContent: sectionHelp }) : null]);
@@ -391,7 +397,7 @@
       groupName = '';
     };
     for (const s of cat.rows) {
-      if (!card || s.subcategory) newCard(s.subcategory);
+      if (!card || s.subcategory) newCard(s.subcategory, subcategoryEn(s));
       const submenu = s.submenu || '';
       if (!rows || submenu !== groupName) {
         groupName = submenu;
@@ -407,15 +413,17 @@
   function renderSettings() {
     const host = $('settingsPanels');
     host.replaceChildren(...categories.map((cat) => {
-      const intro = lookup(SETTINGS_HELP.categories, cat.name);
+      const intro = lookup(SETTINGS_HELP.categories, cat.nameEn);
       return el('section', { className: 'panel hidden', id: 'panel-' + cat.id, dataset: { title: cat.name } }, [
         el('div', { className: 'panel-head' }, [el('h2', { textContent: cat.name }), intro ? el('p', { textContent: intro }) : null]),
         ...sectionCards(cat)]);
     }));
 
     const globals = OPDS_GLOBAL_KEYS.map((k) => settings.find((s) => s.key === k)).filter(Boolean);
-    $('opdsDownloads').replaceChildren(...(globals.length ? sectionCards({ name: 'OPDS servers', rows: globals.map((s, i) =>
-      Object.assign({}, s, { subcategory: i === 0 ? 'Downloads' : '', submenu: '' })) }) : []));
+    $('opdsDownloads').replaceChildren(...(globals.length ? sectionCards({ name: 'OPDS servers', rows: globals.map((s, i) => {
+      const title = i === 0 ? 'Downloads' : '';
+      return Object.assign({}, s, { subcategory: title, subcategoryEn: title, submenu: '' });
+    }) }) : []));
     if (current) show(current);
     refreshDirty();
   }
@@ -589,13 +597,14 @@
     }
     const byName = new Map();
     for (const s of settings) {
-      if (OPDS_GLOBAL_KEYS.includes(s.key) || !s.category || s.category === 'None') continue;
-      if (!byName.has(s.category)) byName.set(s.category, { name: s.category, rows: [] });
-      byName.get(s.category).rows.push(s);
+      const nameEn = categoryEn(s);
+      if (OPDS_GLOBAL_KEYS.includes(s.key) || !nameEn || nameEn === 'None') continue;
+      if (!byName.has(nameEn)) byName.set(nameEn, { name: s.category, nameEn, rows: [] });
+      byName.get(nameEn).rows.push(s);
     }
     const used = new Set(EXTRA_PANELS);
     categories = [...byName.values()].map((c, i) => {
-      let id = slug(c.name, i);
+      let id = slug(c.nameEn, i);
       while (used.has(id)) id += '-' + (i + 1);
       used.add(id);
       return Object.assign(c, { id });
