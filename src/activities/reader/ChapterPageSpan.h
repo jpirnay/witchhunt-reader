@@ -23,6 +23,11 @@ struct ChapterPageSpan {
   uint32_t knownBytes = 0;    // bytes of the siblings counted exactly
   uint32_t currentBytes = 0;  // bytes of the current file
 
+  // The chapter's files together; 0 for a chapter of one file, whose size is not asked for here.
+  [[nodiscard]] uint64_t chapterBytes() const {
+    return static_cast<uint64_t>(currentBytes) + knownBytes + unknownBytesBefore + unknownBytesAfter;
+  }
+
   struct Display {
     int page;
     int total;

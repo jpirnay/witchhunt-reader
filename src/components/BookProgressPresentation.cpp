@@ -21,20 +21,6 @@
 
 namespace BookProgressPresentation {
 namespace {
-// Compact "hours/minutes" formatter for progress status lines, e.g. "1h 20m"
-// or "45m". Never shows "0m" — a sub-minute estimate rounds up to "1m".
-std::string formatEtaShort(uint32_t totalSeconds) {
-  const uint32_t h = totalSeconds / 3600;
-  const uint32_t m = (totalSeconds % 3600) / 60;
-  char buf[16];
-  if (h > 0) {
-    snprintf(buf, sizeof(buf), "%uh %02um", h, m);
-  } else {
-    snprintf(buf, sizeof(buf), "%um", m > 0 ? m : 1u);
-  }
-  return buf;
-}
-
 // The cached figures for a recent book (HomeActivity::onEnter() prefetched them), or null when the
 // book has no history. Never reads the card: this runs from the themes' render().
 const ReadingStatsStore::RecentSnapshot* historyOf(const RecentBook& book) {
@@ -57,7 +43,7 @@ std::string bookEtaSuffix(const RecentBook& book, int progressPercent) {
   if (etaSeconds == 0) {
     return {};
   }
-  return "~" + formatEtaShort(etaSeconds);
+  return formatTimeLeft(etaSeconds);
 }
 
 // Finished: a black band across the foot of the cover with a white tick and the word, laid out by
@@ -227,6 +213,18 @@ void formatReadingDuration(const uint32_t totalSeconds, char* out, const size_t 
 std::string formatReadingDuration(const uint32_t totalSeconds) {
   char buf[24];
   formatReadingDuration(totalSeconds, buf, sizeof(buf));
+  return buf;
+}
+
+std::string formatTimeLeft(const uint32_t seconds) {
+  const uint32_t h = seconds / 3600;
+  const uint32_t m = (seconds % 3600) / 60;
+  char buf[16];
+  if (h > 0) {
+    snprintf(buf, sizeof(buf), "~%uh %02um", h, m);
+  } else {
+    snprintf(buf, sizeof(buf), "~%um", m > 0 ? m : 1u);
+  }
   return buf;
 }
 

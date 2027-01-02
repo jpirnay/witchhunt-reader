@@ -262,12 +262,13 @@ class BaseTheme {
   virtual void fillPopupProgress(const GfxRenderer& renderer, const Rect& layout, const int progress) const;
   // lowMemory: the page is drawn short of memory (an image as a "not enough memory" box, see ImageMemoryLadder): a
   // chip icon beside the sync indicator says so.
+  // timeLeft: "~12m" for the rest of the chapter or the book, after the page counter and the percentage; or empty.
   virtual void drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgress, const int currentPage,
                              const int pageCount, std::string title, const int paddingBottom = 0,
                              const bool isStarred = false, const std::string& printedPageLabel = std::string(),
                              const bool fillMargin = true, const bool pageCountApproximate = false,
                              const SyncIndicator syncIndicator = SyncIndicator::None, const bool lowMemory = false,
-                             const bool fillFromRight = false) const;
+                             const bool fillFromRight = false, const char* timeLeft = "") const;
   virtual void drawHelpText(const GfxRenderer& renderer, Rect rect, const char* label) const;
   virtual void drawTextField(const GfxRenderer& renderer, Rect rect, const int textWidth, bool cursorMode = false,
                              int contentStartX = 0, int contentWidth = 0) const;

@@ -149,6 +149,7 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Book info screen for books on the card | ✅ cover, metadata, paged description | ⚠️ for OPDS catalog entries only |
 | Bookmarks across all books | ✅ | ❌ per book |
 | Highlights and clippings | ❌ | ✅ saved to a Kindle-style `My Clippings.txt`, synced; 256 per book on the X3/X4 |
+| Time left in the chapter or the book on the status bar | ✅ at your own pace | ❌ |
 | Reading statistics | ✅ streaks, time, a list of every day, pages per minute, per-book estimate | ❌ not on the device; reading sessions go to its sync server |
 | Finished-book screen | ✅ next in the series, mark read, move, more by the author | ✅ up to 3 books from the same folder |
 | Go to printed page | ✅ | ❌ |

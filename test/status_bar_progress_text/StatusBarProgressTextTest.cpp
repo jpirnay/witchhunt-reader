@@ -11,7 +11,7 @@ namespace {
 using StatusBarProgressText::Parts;
 
 std::string text(const Parts& parts) {
-  char out[32];
+  char out[StatusBarProgressText::kMaxSize];
   StatusBarProgressText::format(out, sizeof(out), parts);
   return out;
 }
@@ -46,6 +46,33 @@ TEST(StatusBarProgressText, AChapterWithoutPagesHasNoCounter) {
   EXPECT_EQ("", text(parts));
   parts.percentage = true;
   EXPECT_EQ("45%", text(parts)) << "the book's percentage stays";
+}
+
+TEST(StatusBarProgressText, TheTimeLeftComesLast) {
+  Parts parts = onPage3Of12(true, true);
+  parts.timeLeft = "~25m";
+  EXPECT_EQ("3/12  45%  ~25m", text(parts));
+  parts.percentage = false;
+  EXPECT_EQ("3/12  ~25m", text(parts));
+  parts.counter = false;
+  EXPECT_EQ("~25m", text(parts));
+}
+
+TEST(StatusBarProgressText, TheLongestTextFits) {
+  Parts parts = onPage3Of12(true, true);
+  parts.page = parts.pageCount = 65535;
+  parts.approximate = true;
+  parts.percent = 100;
+  parts.timeLeft = "~1193046h 28m";
+  EXPECT_EQ("65535/~65535  100%  ~1193046h 28m", text(parts));
+}
+
+TEST(StatusBarProgressText, ATextTooLongIsCut) {
+  Parts parts = onPage3Of12(true, true);
+  parts.timeLeft = "~25m";
+  char out[8];
+  StatusBarProgressText::format(out, sizeof(out), parts);
+  EXPECT_STREQ("3/12  4", out);
 }
 
 }  // namespace

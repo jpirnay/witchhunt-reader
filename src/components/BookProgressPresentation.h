@@ -56,6 +56,10 @@ std::string formatReadingDuration(uint32_t totalSeconds);
 // The same into `out`, for a list row provider that formats on the render task without allocating.
 void formatReadingDuration(uint32_t totalSeconds, char* out, size_t outSize);
 
+// An estimate of a time to come: "~45m", "~1h 05m". Never "~0m": less than a minute is a minute. Shared by the covers'
+// time to finish and the status bar's time left.
+std::string formatTimeLeft(uint32_t seconds);
+
 // Pages per minute to a tenth ("1.4"), or the "unknown" word below a minute of reading or with no page turned, so a
 // handful of seconds does not read as "120.0". Shared by the two reading-stats screens.
 std::string formatPagesPerMinute(uint32_t pages, uint32_t seconds);

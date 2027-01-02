@@ -192,6 +192,7 @@
   "Shows the page within the chapter and its total; a ~ before the total means it is still an estimate.": "Показывает страницу в главе и их общее число; знак ~ перед числом означает, что это пока оценка.",
   "Shows the printed edition's page number in brackets, for books that include one.": "Показывает в скобках номер страницы печатного издания, если он есть в книге.",
   "Shows how far through the whole book you are, in percent.": "Показывает, какая часть всей книги прочитана, в процентах.",
+  "Shows about how long the rest of the chapter or of the book will take at your pace.": "Показывает, сколько примерно займёт остаток главы или книги при вашем темпе чтения.",
   "Shows the book's title or the current chapter's title, or nothing.": "Показывает название книги, название текущей главы или ничего.",
   "Shows the battery symbol in the reader's status bar.": "Показывает значок батареи в строке состояния при чтении.",
   "Shows the time in the reader's status bar; needs Use Clock turned on.": "Показывает время в строке состояния при чтении; нужна включённая настройка «Показывать часы».",

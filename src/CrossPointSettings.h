@@ -80,6 +80,12 @@ class CrossPointSettings {
     STATUS_BAR_PROGRESS_BAR_THICKNESS_COUNT
   };
   enum STATUS_BAR_TITLE { BOOK_TITLE = 0, CHAPTER_TITLE = 1, HIDE_TITLE = 2, STATUS_BAR_TITLE_COUNT };
+  enum STATUS_BAR_TIME_LEFT {
+    BOOK_TIME_LEFT = 0,
+    CHAPTER_TIME_LEFT = 1,
+    HIDE_TIME_LEFT = 2,
+    STATUS_BAR_TIME_LEFT_COUNT
+  };
   enum STATUS_BAR_ITEMS_POSITION {
     STATUS_BAR_ITEMS_TOP = 0,
     STATUS_BAR_ITEMS_BOTTOM = 1,
@@ -510,6 +516,8 @@ class CrossPointSettings {
   // the device page counter when both share a location; otherwise on its own. Default on.
   uint8_t statusBarPrintedPage = 1;
   uint8_t statusBarBookProgressPercentage = 1;
+  // An estimate of the time the rest of the chapter or the book will take (ReadingPace).
+  uint8_t statusBarTimeLeft = HIDE_TIME_LEFT;
   uint8_t statusBarUpperProgressBar = HIDE_PROGRESS;
   uint8_t statusBarUpperProgressBarThickness = PROGRESS_BAR_NORMAL;
   uint8_t statusBarLowerProgressBar = HIDE_PROGRESS;

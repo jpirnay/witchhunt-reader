@@ -185,6 +185,7 @@ const SETTINGS_HELP = {
     "statusBarChapterPageCount": "Shows the page within the chapter and its total; a ~ before the total means it is still an estimate.",
     "statusBarPrintedPage": "Shows the printed edition's page number in brackets, for books that include one.",
     "statusBarBookProgressPercentage": "Shows how far through the whole book you are, in percent.",
+    "statusBarTimeLeft": "Shows about how long the rest of the chapter or of the book will take at your pace.",
     "statusBarTitle": "Shows the book's title or the current chapter's title, or nothing.",
     "statusBarBattery": "Shows the battery symbol in the reader's status bar.",
     "statusBarClock": "Shows the time in the reader's status bar; needs Use Clock turned on.",

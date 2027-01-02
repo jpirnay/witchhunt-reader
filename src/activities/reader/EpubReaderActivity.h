@@ -43,6 +43,7 @@
 #include "PageGrayPass.h"
 #include "ProgressMapper.h"
 #include "ReaderUtils.h"
+#include "ReadingPace.h"
 #include "ReadingProfileChoice.h"
 #include "SavedPercent.h"
 #include "TxtStateMigration.h"
@@ -175,6 +176,11 @@ class EpubReaderActivity final : public Activity {
   unsigned long lastTurnAskedMs_ = 0UL;
   uint32_t turnGapMs_ = AaSettle::kNoTurn;
   uint32_t passTurnGapMs_ = AaSettle::kNoTurn;
+  // For the status bar's time left. paceAsked_: the statistics were asked for it. pageTimed_: the page on screen came
+  // with the last page turn, so the gap to the next one is how long it was read; not after an open, a jump or a link.
+  ReadingPace pace_;
+  bool paceAsked_ = false;
+  bool pageTimed_ = false;
   uint32_t inlineGrayTailMs_ = AaSettle::kMaxWaitMs;
   // When the reader last put a page on screen, for ANY reason — a turn, the first page of a
   // freshly opened book, a jump, a rebuild. Background-B's borrow quiet period measures from
@@ -1238,6 +1244,17 @@ class EpubReaderActivity final : public Activity {
   // As the status bar writes it, for every other place that names it.
   int statusBarBookPercent() const { return statusBarBookProgress().percentHalfEven(); }
   std::string chapterTitle() const;
+  // The status bar's time left in the chapter or the book ("~12m"), at the reader's pace. Empty while it is switched
+  // off or no pace is known yet.
+  std::string timeLeft(ProgressPpb bookProgress, const ChapterPageSpan::Display& chapter) const;
+  static bool showsTimeLeft();
+  // The pace the statistics hold for this book, read once an open and only where the status bar shows a time left.
+  // From the loop task, no lock held.
+  void askReadingPace();
+  // A page's even share of the text of the chapter file on screen; 0 without a page.
+  uint32_t textBytesPerPage() const;
+  // The page with `pageBytes` of text was turned (turnGapMs_ is set): its time goes into the pace. Lock held.
+  void timePageLeft(bool isForwardTurn, uint32_t pageBytes);
   // The TOC entry of the page shown, -1 for none. Under the render lock.
   int shownTocIndex() const;
   // The one the reader is in: that of a jump whose page the build has not come to, while the page before it is still
@@ -1324,6 +1341,7 @@ class EpubReaderActivity final : public Activity {
     if (savedPlaceAwaited()) pendingProgressSave.pending.store(false, std::memory_order_relaxed);
     unreadPlace_.settle();
     savedPlaceFound_.store(false, std::memory_order_relaxed);
+    pageTimed_ = false;
   }
   UnreadPlace unreadPlace_;
   // Written before savedPlaceFound_ is set and read after. None: a text's record, of the old form or no record at all.
