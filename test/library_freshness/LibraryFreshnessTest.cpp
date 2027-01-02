@@ -39,8 +39,8 @@ bool sortBySeries(uint16_t*, size_t, BuildArena&, KeyFn, void*) { return false; 
 
 namespace {
 
-bool noAuthor(void*, const std::string&, uint32_t, LibraryBuilder::Author& out, BuildArena*) {
-  out = LibraryBuilder::Author{};
+bool noAuthor(void*, const std::string&, uint32_t, LibraryBuilder::Details& out, BuildArena*) {
+  out = LibraryBuilder::Details{};
   return true;
 }
 

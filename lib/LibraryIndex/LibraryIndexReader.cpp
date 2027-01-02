@@ -13,11 +13,12 @@ bool fits(const uint32_t offset, const uint64_t length, const uint32_t fileSize)
 
 bool sectionsFit(const library::Header& h, const uint32_t size) {
   return h.bookCount <= library::MAX_BOOKS && h.newCount <= library::NEW_COUNT && h.newCount <= h.bookCount &&
-         h.authorCount <= h.bookCount && h.recordsOff >= sizeof(library::Header) &&
+         h.authorCount <= h.bookCount && h.recordsOff >= library::HEADER_WITHOUT_TEXTS &&
          fits(h.recordsOff, uint64_t{h.bookCount} * sizeof(library::BookRecord), size) &&
          fits(h.newOff, uint64_t{h.newCount} * sizeof(uint16_t), size) &&
          fits(h.authorsOff, uint64_t{h.authorCount} * sizeof(library::AuthorRecord), size) &&
-         fits(h.authorBooksOff, uint64_t{h.bookCount} * sizeof(uint16_t), size) && fits(h.blobOff, h.blobLen, size);
+         fits(h.authorBooksOff, uint64_t{h.bookCount} * sizeof(uint16_t), size) && fits(h.blobOff, h.blobLen, size) &&
+         fits(h.blobOff + h.blobLen, h.textsLen, size);
 }
 
 }  // namespace
@@ -28,7 +29,10 @@ bool LibraryIndexReader::open(const std::string& path) {
   if (!Storage.openFileForRead("LIB", path, file)) return false;
   library::Header h{};
   const auto size = static_cast<uint32_t>(file.fileSize());
-  if (!readDirect(0, &h, sizeof(h)) || std::memcmp(h.magic, library::MAGIC, sizeof(h.magic)) != 0 ||
+  // One without search texts may end before the field that says how long those are.
+  const bool read = readDirect(0, &h, std::min<size_t>(sizeof(h), size));
+  if (h.searchText == 0) h.textsLen = 0;
+  if (!read || size < library::HEADER_WITHOUT_TEXTS || std::memcmp(h.magic, library::MAGIC, sizeof(h.magic)) != 0 ||
       h.version != library::VERSION || !sectionsFit(h, size)) {
     close();
     return false;
@@ -109,6 +113,17 @@ bool LibraryIndexReader::blobString(const uint32_t offset, std::string& out) {
   if (len > library::MAX_STRING || uint64_t{offset} + sizeof(len) + len > hdr.blobLen) return false;
   out.resize(len);
   return readAt(hdr.blobOff + offset + sizeof(len), len > 0 ? &out[0] : nullptr, len);
+}
+
+bool LibraryIndexReader::searchText(uint32_t& offset, library::SearchTextEntry& entry, std::string& text) {
+  text.clear();
+  if (!hasSearchTexts() || !readAt(offset, &entry, sizeof(entry))) return false;
+  const uint16_t length = entry.length == library::TEXT_PENDING_LENGTH ? 0 : entry.length;
+  if (length > library::MAX_SEARCH_TEXT) return false;
+  text.resize(length);
+  if (!readAt(offset + sizeof(entry), text.data(), length)) return false;
+  offset += sizeof(entry) + length;
+  return true;
 }
 
 bool LibraryIndexReader::authorName(const library::AuthorRecord& author, std::string& name, std::string* filing) {

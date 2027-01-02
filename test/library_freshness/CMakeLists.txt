@@ -15,6 +15,7 @@ add_executable(LibraryFreshnessTest
   ${REPO_ROOT}/lib/LibraryIndex/LibraryKeys.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryPresence.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryPublish.cpp
+  ${REPO_ROOT}/lib/LibraryIndex/LibrarySearch.cpp
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp
   ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
 )

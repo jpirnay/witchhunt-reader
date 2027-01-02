@@ -256,6 +256,18 @@ TEST_F(LibraryPublishTest, TheReaderRejectsATruncatedOrForeignFile) {
   EXPECT_FALSE(index.open(at("missing.bin")));
 }
 
+// An index from before the search texts, without a book at that: its header is the whole file.
+TEST_F(LibraryPublishTest, AnEmptyIndexFromBeforeTheSearchTextsIsRead) {
+  ASSERT_TRUE(publish({}));
+  withoutSearchTexts();
+  EXPECT_EQ(std::filesystem::file_size(at("library.bin")), library::HEADER_WITHOUT_TEXTS);
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(at("library.bin")));
+  EXPECT_EQ(index.header().bookCount, 0);
+  EXPECT_FALSE(index.hasSearchTexts());
+  EXPECT_TRUE(index.finished());
+}
+
 // The read window a build's join reads the previous index through gives what direct reads give: records
 // and names straddling its edge, names longer than it, and the batch read of author records beside it.
 TEST_F(LibraryPublishTest, ReadsThroughAWindowMatchDirectReads) {

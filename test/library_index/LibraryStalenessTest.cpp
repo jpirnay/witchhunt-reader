@@ -10,6 +10,8 @@ LibraryStaleness::Facts current() {
   facts.indexValid = true;
   facts.sameHiddenRule = true;
   facts.sameAuthorKeys = true;
+  facts.sameSearchText = true;
+  facts.finished = true;
   facts.cardChanged = false;
   return facts;
 }
@@ -38,6 +40,21 @@ TEST(LibraryStaleness, TheOtherHiddenFilesSettingListsOtherBooks) {
 TEST(LibraryStaleness, AnIndexWhoseAuthorHashesAreMadeAnotherWayIsRebuilt) {
   auto facts = current();
   facts.sameAuthorKeys = false;
+  EXPECT_TRUE(LibraryStaleness::rebuildNeeded(facts));
+}
+
+// An index from a firmware without the search by title: it lists the right books, but no search finds them by theirs.
+TEST(LibraryStaleness, AnIndexWithoutSearchTextsIsRebuilt) {
+  auto facts = current();
+  facts.sameSearchText = false;
+  EXPECT_TRUE(LibraryStaleness::rebuildNeeded(facts));
+}
+
+// Opening a book ends a build: without this, the books it had not come to stayed without their author until the card
+// changed.
+TEST(LibraryStaleness, AnUnfinishedIndexIsGoneOnWith) {
+  auto facts = current();
+  facts.finished = false;
   EXPECT_TRUE(LibraryStaleness::rebuildNeeded(facts));
 }
 

@@ -9,7 +9,12 @@ add_executable(FileBrowserModelTest
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
   ${REPO_ROOT}/lib/FsHelpers/NaturalSort.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryBlob.cpp
+  ${REPO_ROOT}/lib/LibraryIndex/LibraryBuilder.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryIndexReader.cpp
+  ${REPO_ROOT}/lib/LibraryIndex/LibraryJoin.cpp
+  ${REPO_ROOT}/lib/LibraryIndex/LibraryKeys.cpp
+  ${REPO_ROOT}/lib/LibraryIndex/LibraryPublish.cpp
+  ${REPO_ROOT}/lib/LibraryIndex/LibrarySearch.cpp
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp
   ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
 )
