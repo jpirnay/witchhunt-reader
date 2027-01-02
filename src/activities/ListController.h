@@ -82,6 +82,12 @@ class ListController {
   ListController(MappedInputManager& input, ButtonEventManager& events, ListHost& host,
                  const ListDeclaration& declaration);
 
+  // For a list that knows its Left/Right pair only once it is open. Under the RenderLock: the hint strips read it.
+  void declareSides(const ListAction& left, const ListAction& right) {
+    declaration.left = left;
+    declaration.right = right;
+  }
+
   // Call from the screen's loop() while this list is on screen. It is the only reader of button
   // events there; it reads events until the screen acts on one, then leaves the rest queued for
   // the next tick, where the screen's new state takes them in order. Activity transitions drain.

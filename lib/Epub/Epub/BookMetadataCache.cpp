@@ -1068,6 +1068,26 @@ BookMetadataCache::TocEntry BookMetadataCache::getTocEntry(const int index) {
   return readTocEntry(bookFile);
 }
 
+bool BookMetadataCache::readTocLevels(const int first, const int count, uint8_t* const levels) {
+  if (!loaded || first < 0 || count < 0 || first + count > tocCount) return false;
+  if (count == 0) return true;
+  // The records follow each other in the contents' order, as buildBookBin() writes them.
+  bookFile.seek(lutOffset + sizeof(uint32_t) * (static_cast<uint32_t>(spineCount) + first));
+  uint32_t record = 0;
+  if (bookFile.read(&record, sizeof(record)) != static_cast<int>(sizeof(record))) return false;
+  if (!bookFile.seek(record)) return false;
+  serialization::BufferedFileReader in(bookFile, SPINE_SCAN_WINDOW_BYTES);
+  for (int i = 0; i < count; ++i) {
+    for (int text = 0; text < 3; ++text) {  // title, href, anchor
+      uint32_t length = 0;
+      if (!in.read(&length, sizeof(length)) || !in.seek(in.position() + length)) return false;
+    }
+    if (!in.read(&levels[i], sizeof(TocEntry::level))) return false;
+    in.seek(in.position() + sizeof(TocEntry::spineIndex));
+  }
+  return true;
+}
+
 int BookMetadataCache::tocIndexForSpine(const int spineIndex) {
   const int named = getSpineEntry(spineIndex).tocIndex;
   if (named < 0 || named >= tocCount) return -1;

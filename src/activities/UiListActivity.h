@@ -51,6 +51,11 @@ class UiListActivity : public Activity, protected UiAppHost {
   virtual void onSelectionChanged(int /*index*/) {}
   // False for rows the selection must step over, such as a section separator. Default: all rows.
   [[nodiscard]] virtual bool isRowSelectable(int /*index*/) const { return true; }
+  // The pair of actions a list declares for a short Left and Right (ListDeclaration, or declareSides() once it is
+  // open): whether a side does anything at `index` now, and doing it. Asked on both tasks.
+  [[nodiscard]] virtual bool sideActionAvailable(ListGrammar::Side /*side*/, int /*index*/) const { return true; }
+  virtual void onSideAction(ListGrammar::Side /*side*/, int /*index*/) {}
+  void declareSides(const ListAction& left, const ListAction& right) { listController.declareSides(left, right); }
   // Runs once the UI has been laid out and drawn, before the footer and the
   // buffer swap. For anything that has to patch the framebuffer using a
   // rectangle only the layout pass knows -- see FontSelectionActivity, which
@@ -149,6 +154,10 @@ class UiListActivity : public Activity, protected UiAppHost {
     ListWindow listWindow() const override { return list.positionWindow(); }
     int listLeadPositions() const override { return list.leadPositions(); }
     bool listSelectable(const int position) const override { return list.isPositionSelectable(position); }
+    bool listActionAvailable(const ListGrammar::Side side, const int position) const override {
+      return list.sideActionAvailable(side, position);
+    }
+    void onListAction(const ListGrammar::Side side, const int position) override { list.onSideAction(side, position); }
     int listSelected() const override { return list.selectedPosition(); }
     void listSelect(const int position) override { list.selectPosition(position); }
     void listShowPage(const int position, const int top) override { list.showPositionPage(position, top); }

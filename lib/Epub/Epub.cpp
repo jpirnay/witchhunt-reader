@@ -2759,6 +2759,16 @@ BookMetadataCache::TocEntry Epub::getTocItem(const int tocIndex) const {
   return tocEntryMemo_;
 }
 
+bool Epub::readTocLevels(const int first, const int count, uint8_t* const levels) const {
+  if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return false;
+  if (syntheticTocFallbackEnabled && !hasReliableToc()) {
+    if (first < 0 || count < 0 || first + count > bookMetadataCache->getSpineCount()) return false;
+    std::fill_n(levels, count, uint8_t{1});
+    return true;
+  }
+  return bookMetadataCache->readTocLevels(first, count, levels);
+}
+
 int Epub::getTocItemsCount() const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
     return 0;

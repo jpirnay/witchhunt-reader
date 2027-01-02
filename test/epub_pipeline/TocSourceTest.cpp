@@ -423,6 +423,37 @@ TEST_F(TocSource, AHeadingWithoutALinkLeadsToItsFirstChapter) {
   EXPECT_EQ(epub->getTocItem(4).anchor, "x") << "a heading leads to the same place as the link";
 }
 
+// What the chapter list folds by: the same levels, read apart from the entries, in any part of the contents.
+TEST_F(TocSource, LevelsAreReadWithoutTheEntries) {
+  BookShape shape;
+  shape.spine = chapters(3);
+  std::vector<int> expected;
+  for (int part = 0; part < 60; ++part) {
+    const std::string n = std::to_string(part);
+    shape.navItems += "<li><a href=\"text/c0.xhtml#p" + n + "\">Part " + n + std::string(part, 'x') + "</a><ol>";
+    expected.push_back(1);
+    for (int i = 0; i < part % 4 + 1; ++i) {
+      shape.navItems += "<li><a href=\"text/c" + std::to_string(i % 3) + ".xhtml#a" + n + "\">Chapter</a></li>";
+      expected.push_back(2);
+    }
+    shape.navItems += "</ol></li>";
+  }
+  writeBook(shape);
+
+  const auto epub = open();
+  const int count = epub->getTocItemsCount();
+  ASSERT_EQ(count, static_cast<int>(expected.size()));
+  ASSERT_EQ(levels(*epub), expected);
+  for (const int first : {0, 1, 17, count - 1}) {
+    std::vector<uint8_t> read(count - first);
+    ASSERT_TRUE(epub->readTocLevels(first, count - first, read.data()));
+    EXPECT_EQ(std::vector<int>(read.begin(), read.end()), std::vector<int>(expected.begin() + first, expected.end()));
+  }
+  uint8_t level = 0;
+  EXPECT_FALSE(epub->readTocLevels(count, 1, &level));
+  EXPECT_FALSE(epub->readTocLevels(-1, 1, &level));
+}
+
 TEST_F(TocSource, ASpanThatHeadsNoBranchIsNoEntry) {
   BookShape shape;
   shape.spine = chapters(4);
