@@ -65,7 +65,7 @@ Filtered strictly against [SCOPE.md](../../SCOPE.md) (core reading, typography, 
 - **Granular multi-step paragraph spacing** (`crosspoint-reader`, `obijuankenobiii/inx`, `kiokonaki/lector`): Witch Reader now has word & character spacing (landed on `master` in PR `#1540`), while paragraph spacing remains On/Off.
 - **Reading Guidelines** (`crosspoint-reader`, `inx`, `matcha-reader`): Thin lines beneath horizontal lines / beside vertical columns (plus grid/notebook modes in `inx`; Witch Reader currently only has guide dots between words).
 - **Hanging punctuation & flush-left opening paragraphs** (`Jon-Vii/marigold-os` `v0.10.0`): Marigold's is the optical margin of Latin text. For CJK it is optional in both W3C drafts (JLREQ 2.5.1, CLREQ 6.1.3, which adds that most Chinese publications do not use it); not proposed there.
-- **Monospace font for `<code>`/`<pre>` blocks** (`kiokonaki/lector` `v0.66.0`) and **separate Gothic (sans-serif) font for Japanese signs/titles alongside Mincho body** (`matcha-reader`). Of six Japanese and Chinese books looked at, two ask for Gothic in running text, one of them for 10% of it. Publisher Fonts maps a generic `sans-serif` only beside a built-in reading font (`buildBookFontFamilies` in `EpubReaderActivity.cpp`), and no built-in font has CJK.
+- **Monospace font for `<code>`/`<pre>` blocks** (`kiokonaki/lector` `v0.66.0`).
 - **Wider font size & margin ranges**: `0 px` margin (`crosspoint-reader-ko`; Witch Reader minimum is `5 px`), `8 pt` "Teensy" (`shortbread`) up to `32 pt` accessibility size (`crossmosa`; Witch Reader caps at `26 pt`).
 - **3-level synthetic Fake Bold** (`unbrokendub/snapix`, `matcha-reader`): Works on `.cpfont`/built-in faces without a separate bold font file.
 - **Bionic Reading intensity (`Subtle` vs. `Normal`)** (`franssjz/cpr-vcodex`; Witch Reader is binary On/Off).
@@ -94,7 +94,6 @@ Filtered strictly against [SCOPE.md](../../SCOPE.md) (core reading, typography, 
 
 - **Indexed Title, Author, Series & Metadata/Tag Search** (`crosspoint-reader`, `AvesO3`, `duet-xteink`) + removing the 2,000-book index cap via disk-paged lists (`aalu` `v3.3.0`, `crosspoint-reader` 4,096). Witch Reader's Library search is currently filename-only.
 - **Series Grouping (stacked cover tiles) & User Collections / Shelves / Tags / Favorites** (`cpr-vcodex-steroids`, `CrumBLE`, `crossfade`, `aalu`, `lector`, `inx`, `matcha-reader`, `AvesO3`): Collapse multi-volume series into one cover stack with volume-order drill-in; organize books into custom shelves/tags independent of filesystem folders; filter by `All / Unread / In Progress / Finished / Favorites`.
-- **Natural alphanumeric sorting** (`cpr-vcodex-steroids`: `Book 2` before `Book 10`).
 - **Pin a Book to Home** (`crossfade` `v1.1.0`, `AvesO3`). *(Touch Home cover long-press book options menu landed on `master` in PR `#1513`.)*
 - **On-device File Rename, Multi-select Batch Delete & Recycle Bin** (`crosspoint-reader`, `microslate-firmware` `3.0.3`, `papyrix-reader`).
 - **Orphan-only Storage Cache Cleanup** (`lector`, `duet-xteink` `.attic`): Purges cache directories for deleted books without wiping valid caches.
@@ -118,7 +117,7 @@ Filtered strictly against [SCOPE.md](../../SCOPE.md) (core reading, typography, 
 - **Off-device EPUB Pre-Bake & Optimize-Existing-Books on SD** in Web Transfer (`CrumBLE`, `inx`) + **Folder Upload** & **Web UI Screenshots Gallery tab** (`lector`, `CrossNotes`).
 - **Back-stack persistence across Wi-Fi/USB reboots** (`lector` `v0.64.0`): Returns to the exact calling screen/row (e.g. specific OPDS server or KOReader settings) after a C3 memory-reclaim reboot instead of dropping back to Home.
 - **Sleep screen UX**:
-  - **Pin a favorite sleep image** (`CrossInk`, `lector`, `microreader`, `crosspet`) & **Tap Power while asleep to cycle sleep artwork** (`CrumBLE`, `duet-xteink`).
+  - **Tap Power while asleep to cycle sleep artwork** (`CrumBLE`, `duet-xteink`).
   - **Per-book sleep image galleries** & **browser crop + live 4-level dither preview** (`YACP` `v1.5.0`).
   - **Quick Resume corner badge** (`CrumBLE`) & **only engaging Quick Resume when sleeping from an actual book page** (`crossfade`).
   - **Scheduled daily auto-wake from deep sleep** (`Glance-DailyAgenda`) — ideal for refreshing Witch Reader's plugin Home/Sleep images on a schedule even without manually reading/sleeping.
@@ -127,7 +126,6 @@ Filtered strictly against [SCOPE.md](../../SCOPE.md) (core reading, typography, 
 - **Controls & Security**:
   - **X3 Tilt "Both directions advance"** (`cpr-vcodex`, `YACP`) & **dual-button chord** (e.g. press both page keys together to toggle frontlight, `YACP`).
   - **Device Wake PIN Lock** with SD recovery (`AvesO3`).
-  - **Stop storing Wi-Fi / OPDS passwords in plaintext on SD** (`lector` `v0.65.0`) + **write-only KOReader password in Web Settings API** (`cpr-vcodex`).
   - **Raw-partition SD cross-flasher** bypassing `esp_image_verify` for USB-locked X3/X4 units (`crosspet` `1.8.4`) + **direct-to-File-Transfer boot chord** (`YACP`).
   - **Inverted portrait UI** across menus, not only inside books (`CrossPoint-CJK`).
 
@@ -166,6 +164,9 @@ To avoid false positives, the following frequently praised items from other Bric
 - **3-letter ISO 639-2 hyphenation mapping** (`lib/Epub/Epub/hyphenation/Hyphenator.h`)
 - **Seeed reTerminal Sticky `SSD2677` driver** (`freeink-sdk/libs/display/FreeInkDisplay/src/driver/Ssd2677Driver.cpp`)
 - **Inline footnote sheets, Dark Mode scheduling, Fast 1-pass AA, PNG sleep overlays, auto-rotate, tilt flick, USB serial transfer, full OpenType Arabic/Indic/Burmese shaping, vertical CJK + ruby + emphasis dots + `tate-chu-yoko`**.
+- **Natural sorting** (`cpr-vcodex-steroids`; `Book 2` before `Book 10`): the Books tab sorts names with `FsHelpers::naturalCompare` (`src/activities/home/FileBrowserModel.cpp`).
+- **Pinning a sleep image** (`CrossInk`, `lector`, `microreader`, `crosspet`): **Set Sleep** in a picture's options writes `/sleep.bmp`, which the Custom sleep screen shows before the images of the `.sleep` folder (`src/util/SleepBmp.h`).
+- **No plaintext passwords on the card** (`lector` `v0.65.0`) & **write-only KOReader password in the web settings** (`cpr-vcodex`): Wi-Fi, OPDS and KOReader passwords are stored XOR-obfuscated with the device's MAC address (`src/WifiCredentialStore.h`, `src/OpdsServerStore.h`), which is not encryption, and the settings API says only whether a password is set (`src/network/CrossPointWebServer.cpp`).
 - **Tables on vertical pages** (`matcha-reader` sets a table's rows as columns of text, one after the other; here it keeps its grid, turned with the page) and **centred columns on a vertical page** (`anki630/crossmosa`; `master` PR [#1487](https://github.com/jpirnay/witchhunt-reader/pull/1487)).
 
 ---
