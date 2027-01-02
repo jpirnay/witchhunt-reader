@@ -481,6 +481,9 @@ jobs:
           done
           exit $status
 
+      - name: Check the pages' texts and their translations
+        run: python3 scripts/web_texts.py --check
+
       # The bundle's identity must not depend on the firmware version or the build host.
       - uses: actions/setup-python@v6
         with:

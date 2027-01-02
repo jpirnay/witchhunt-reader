@@ -1,0 +1,18 @@
+{
+  "_tag": "ru",
+  "File Manager": "Менеджер файлов",
+  "Settings": "Настройки",
+  "Home Screen": "Главный экран",
+  "Font Manager": "Менеджер шрифтов",
+  "Dictionaries": "Словари",
+  "Reading Stats": "Статистика чтения",
+  "Plugins": "Плагины",
+  "System Info": "О системе",
+  "Diagnostics": "Диагностика",
+  "Colour mode: Automatic (as the system)": "Цветовой режим: автоматически (как в системе)",
+  "Colour mode: Light": "Цветовой режим: светлый",
+  "Colour mode: Dark": "Цветовой режим: тёмный",
+  "Welcome to your reader": "Добро пожаловать!",
+  "Fast start page designed for weak connections": "Быстрая стартовая страница для слабого соединения",
+  "Version {version}": "Версия {version}"
+}

@@ -1130,7 +1130,10 @@ void CrossPointWebServer::handleBundledScript() const {
   if (rejectIfLowMemory(server.get(), MIN_HEAP_FOR_HTML)) return;
   // A script, so no redirect to a page: each page copes without one (the File Manager says, for
   // instance, that Details is not available).
-  if (!WebAssets::serveScript(*server, server->pathArg(0).c_str())) server->send(404, "text/plain", "Not installed");
+  const String name = server->pathArg(0);
+  const bool served = name == "texts.js" ? WebAssets::serveTexts(*server, I18N.getLanguageCode(I18N.getLanguage()))
+                                         : WebAssets::serveScript(*server, name.c_str());
+  if (!served) server->send(404, "text/plain", "Not installed");
 }
 
 void CrossPointWebServer::handleNotFound() const {

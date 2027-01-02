@@ -128,6 +128,10 @@ The Welcome page has a button for each part of the web interface. Every other pa
 entries along its top: **File Manager**, **Settings**, **Home Screen**, **Font Manager**, **Dictionaries**, **Reading
 Stats**, **Plugins**, **System Info** and **Diagnostics**. On a phone this bar scrolls sideways.
 
+The pages follow the language set on the reader, as far as they are translated. So far that is the Welcome page and
+this bar, in Chinese, Japanese, Russian and German, and the names of the settings, which come from the reader in every
+language. The rest is English. Corrections are welcome: see [Translators](translators.md).
+
 The round button at the right end of the bar switches between automatic colours (following your
 computer's or phone's light or dark setting), light and dark. Your browser remembers the choice.
 
