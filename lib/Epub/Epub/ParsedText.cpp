@@ -620,12 +620,12 @@ bool combineRequestedFor(const uint8_t mode, const std::string_view token) {
          std::all_of(token.begin(), token.end(), [](const char c) { return c >= '0' && c <= '9'; });
 }
 
-// The em of CJK text in this face and size: the advance of 一. 0 when the face has no 一 of its own: a Latin font
+// The em of CJK text in this face and size: the advance of 一 (emGlyphStyle). 0 when the font has none: a Latin font
 // draws CJK characters as its replacement glyph, whose advance says nothing about CJK widths, so no mark is taken
 // for full-width punctuation and no grid is made from it.
-int cjkEm(const GfxRenderer& renderer, const int fontId, const EpdFontFamily::Style style, const TextScale scale) {
-  if (!renderer.hasGlyph(fontId, 0x4E00, style)) return 0;
-  return measureWordWidth(renderer, fontId, "\xE4\xB8\x80", style, scale, LinePen{});  // 一
+int cjkEm(const GfxRenderer& renderer, const int fontId, EpdFontFamily::Style style, const TextScale scale) {
+  if (!emGlyphStyle(renderer, fontId, style)) return 0;
+  return measureWordWidth(renderer, fontId, kColumnEmUtf8, style, scale, LinePen{});
 }
 
 // An item's part of what a push-in tier gives (`tierNeed` of the tier's `tierTotal`), shared in line order by
@@ -857,14 +857,14 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   }
   // A line may end after a dash inside a Latin word, whether or not hyphenation is on.
   const std::vector<size_t> dashBreaks = hasCjk ? std::vector<size_t>{} : dashBreakByteOffsets(word, attachToPrevious);
-  // Where the word goes over to a backup font and back, for the characters its own lacks.
+  // Resolve missing glyphs before measuring so shaping and drawing use the same face.
   const std::span<const BackupFont::Run> fontRuns =
       backupFont_ ? backupFont_->runsOf(word, combinedStyle, fontSlot) : std::span<const BackupFont::Run>{};
-  // The font slot of the token at byte `at`, asked in order: every run starts a token.
+  // The font and style of the token at byte `at`, asked in order: every run starts a token.
   size_t fontRun = 0;
-  const auto slotAt = [&](const size_t at) {
+  const auto runAt = [&](const size_t at) {
     while (fontRun + 1 < fontRuns.size() && fontRuns[fontRun + 1].at <= at) ++fontRun;
-    return fontRuns.empty() ? fontSlot : fontRuns[fontRun].slot;
+    return fontRuns.empty() ? BackupFont::Run{0, fontSlot, combinedStyle} : fontRuns[fontRun];
   };
   // The token boundaries: the CJK breaks, then each mark edge that is not already one (glued), the dash breaks, and
   // each change of font at none of those (glued).
@@ -933,7 +933,8 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   };
   if (cuts.empty()) {
     const TokenBoundary::Boundary only = marked(boundary, word, true);
-    pushToken(std::move(word), combinedStyle, only, size, visibleOffset, slotAt(0));
+    const auto run = runAt(0);
+    pushToken(std::move(word), run.style, only, size, visibleOffset, run.slot);
     return;
   }
   size_t start = 0;
@@ -942,7 +943,8 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     const size_t end = i < cuts.size() ? cuts[i].at : word.size();
     std::string token = word.substr(start, end - start);
     const TokenBoundary::Boundary tokenBoundary = marked(boundary, token, i == 0);
-    pushToken(std::move(token), combinedStyle, tokenBoundary, size, offset, slotAt(start));
+    const auto run = runAt(start);
+    pushToken(std::move(token), run.style, tokenBoundary, size, offset, run.slot);
     // The next token starts where this one's visible bytes end (KOSync positions).
     offset += static_cast<uint32_t>(visibleBytesOutsideControls(word.data() + start, static_cast<int>(end - start)));
     if (i < cuts.size()) {
