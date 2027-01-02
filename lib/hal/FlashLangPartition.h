@@ -49,16 +49,20 @@
 // Format 3: the table names English by FALLBACK rather than by an English offset, and the strings come
 // from a card pack by key hash, so the slot depends on the firmware's StrId order (in the stamp) and on
 // nothing of its English.
+//
+// Format 4: FALLBACK is one value, 0xFFFF, where formats 1 to 3 had bit 15 for it: a string may start anywhere
+// below 64 KB instead of 32 KB. How much text a language may really have is gen_i18n.py's to say (docs/i18n.md).
 
 namespace FlashLangPartition {
 
 static constexpr size_t HEADER_BYTES = 40;
-// 2: the CRCs. 3: FALLBACK in the table, strings from a card pack. A slot of another format reads as
-// absent and is rebuilt once.
-static constexpr uint8_t FORMAT_VERSION = 3;
+// 2: the CRCs. 3: FALLBACK in the table, strings from a card pack. 4: FALLBACK is 0xFFFF. A slot of another
+// format reads as absent and is rebuilt once.
+static constexpr uint8_t FORMAT_VERSION = 4;
 
-// A table entry for a key the pack has no string for: I18n::get() reads the English one.
-static constexpr uint16_t FALLBACK = 0x8000;
+// A table entry for a key the pack has no string for: I18n::get() reads the English one. The whole value, not a
+// bit: every other one is an offset.
+static constexpr uint16_t FALLBACK = 0xFFFF;
 
 // The inflate ring the producers unpack through. The generator compresses the card packs with a 4 KB
 // window precisely so this can be 4 KB instead of uzlib's default 32 KB; the two numbers must agree or
@@ -97,8 +101,8 @@ class SlotWriter {
 class StringsWriter : public SlotWriter {
  public:
   // What write() appends from here on, through its NUL, is the string of key `id`. False when `id` is
-  // not below the key count or the strings have reached the 15-bit offset limit; the producer stops
-  // then. A key begun twice takes the later string.
+  // not below the key count or the strings have reached FALLBACK, past which no offset points; the
+  // producer stops then. A key begun twice takes the later string.
   virtual bool beginKey(uint16_t id) = 0;
 
  protected:

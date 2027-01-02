@@ -93,6 +93,7 @@ add_executable(LangCardStringsTest
   LangCardStringsTest.cpp
   ${REPO_ROOT}/lib/I18n/LangCardStrings.cpp
   ${REPO_ROOT}/lib/I18n/LangPack.cpp
+  ${REPO_ROOT}/lib/I18n/LangPackConvert.cpp
   ${REPO_ROOT}/lib/hal/EspPartitionFlash.cpp
   ${REPO_ROOT}/lib/hal/FlashArea.cpp
   ${REPO_ROOT}/lib/hal/FlashLangPartition.cpp

@@ -35,7 +35,7 @@ class FileStringsWriter final : public FlashLangPartition::StringsWriter {
 
   bool beginKey(const uint16_t id) override {
     const uint32_t at = written_ + fill_;
-    // Bit 15 of an offset is FALLBACK, so a string starts below 32 KB, as in the slot.
+    // An offset stays below FALLBACK, as in the slot.
     if (failed_ || id >= keyCount_ || at >= FlashLangPartition::FALLBACK) {
       LOG_ERR("LCS", "key %u refused at %u B", id, static_cast<unsigned>(at));
       failed_ = true;
@@ -269,7 +269,7 @@ const char* CardStrings::load(const uint16_t id) {
   }
   const uint16_t offset = get16(entry);
   const uint16_t bytes = get16(entry + 2);
-  if (offset & FlashLangPartition::FALLBACK) {
+  if (offset == FlashLangPartition::FALLBACK) {
     __atomic_store_n(&handles_[id], ENGLISH, __ATOMIC_RELEASE);
     return nullptr;
   }

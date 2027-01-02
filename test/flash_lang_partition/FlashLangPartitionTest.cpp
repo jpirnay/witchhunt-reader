@@ -110,7 +110,7 @@ class FlashLangPartitionTest : public ::testing::Test {
       if (pack.strings[i].empty()) {
         ASSERT_EQ(off, flp::FALLBACK) << "key " << i;
       } else {
-        ASSERT_EQ(off & flp::FALLBACK, 0u) << "key " << i;
+        ASSERT_NE(off, flp::FALLBACK) << "key " << i;
         ASSERT_STREQ(m.data + off, pack.strings[i].c_str()) << "key " << i;
       }
     }
@@ -230,35 +230,59 @@ TEST_F(FlashLangPartitionTest, AnOlderFirmwaresPackInTheUpperHalfIsFoundAndRebui
 
 TEST_F(FlashLangPartitionTest, ASlotOfAnEarlierFormatIsRebuilt) {
   // Format 2 held one string per StrId of the firmware that wrote it and named English by an offset:
-  // read as this format, its table would send keys to the wrong strings.
+  // read as this format, its table would send keys to the wrong strings. Format 3 (2.41 to 2.60) has 0x8000
+  // where a key reads as English, which is an offset here.
   ASSERT_TRUE(build());
   fake_flash::Chip& chip = fake_flash::chip();
-  chip.bytes[SLOT + 4] = 2;  // clearing bit 0 of the version, as a format-2 header holds it
-  EXPECT_FALSE(flp::holds(LANG, STAMP, EXT_BYTES));
+  int builds = 1;
+  for (const uint8_t earlier : {2, 3}) {
+    SCOPED_TRACE(static_cast<int>(earlier));
+    chip.bytes[SLOT + 4] = earlier;
+    EXPECT_FALSE(flp::holds(LANG, STAMP, EXT_BYTES));
+    flp::Mapped m{};
+    ASSERT_TRUE(acquire(m));
+    ++builds;
+    EXPECT_EQ(producer.calls, builds);
+    EXPECT_EQ(pack.calls, builds);
+    expectIntact(m);
+  }
+}
+
+TEST_F(FlashLangPartitionTest, StringsPast32KbReadBackFromOneMapPage) {
+  // Formats 1 to 3 had bit 15 for English, so no string could start at 32 KB or later. Key 1 starts right there, at
+  // the offset that used to say English, and the strings end where gen_i18n.py's limit for a language is.
+  pack.strings[0] = std::string(0x8000 - 1, 'a');
+  size_t total = 0;
+  for (const std::string& s : pack.strings) total += s.empty() ? 0 : s.size() + 1;
+  constexpr size_t LIMIT = 60000;
+  ASSERT_LT(total, LIMIT);
+  pack.strings[pack.keyCount - 1] += std::string(LIMIT - total, 'z');
+  const flp::Strings source{static_cast<uint32_t>(LIMIT), &Pack::produce, &pack};
+
+  fake_flash::chip().mapLimit = 64 * 1024;
   flp::Mapped m{};
-  ASSERT_TRUE(acquire(m));
-  EXPECT_EQ(producer.calls, 2);
-  EXPECT_EQ(pack.calls, 2);
-  expectIntact(m);
+  ASSERT_TRUE(flp::acquire(LANG, STAMP, pack.keyCount, source, nullptr, &m));
+  EXPECT_EQ(m.offsets[1], 0x8000u);
+  expectIntact(m, /*withExt=*/false);
 }
 
 TEST_F(FlashLangPartitionTest, StringsPastTheOffsetLimitOrAnUnknownKeyFailTheBuild) {
-  // Bit 15 is FALLBACK: a string may not start at 32 KB or later, and a key past the count has no entry.
+  // 0xFFFF is FALLBACK: a string may not start there or later, and a key past the count has no entry.
   struct Long {
     uint16_t key;
     static bool produce(void* ctx, flp::StringsWriter& out) {
       const auto* self = static_cast<const Long*>(ctx);
       std::string s(1000, 'x');
-      for (int i = 0; i < 40; ++i) {
+      for (int i = 0; i < 70; ++i) {
         if (!out.beginKey(self->key) || !out.write(s.c_str(), s.size() + 1)) return false;
       }
       return true;
     }
   };
   Long tooLong{1};
-  EXPECT_FALSE(flp::build(LANG, STAMP, pack.keyCount, flp::Strings{40 * 1001, &Long::produce, &tooLong}));
+  EXPECT_FALSE(flp::build(LANG, STAMP, pack.keyCount, flp::Strings{70 * 1001, &Long::produce, &tooLong}));
   Long unknown{pack.keyCount};
-  EXPECT_FALSE(flp::build(LANG, STAMP, pack.keyCount, flp::Strings{40 * 1001, &Long::produce, &unknown}));
+  EXPECT_FALSE(flp::build(LANG, STAMP, pack.keyCount, flp::Strings{70 * 1001, &Long::produce, &unknown}));
   EXPECT_FALSE(flp::holds(LANG, STAMP, 0)) << "a failed build leaves no header";
 }
 

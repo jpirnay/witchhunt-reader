@@ -129,11 +129,12 @@ constexpr uint32_t slotBytesOf(const uint32_t packedBytes, const EpdGlyphPacked 
 // A language's faces must fit the slot beside the largest strings a pack can bring. FlashLangPartition::build() drops
 // an extension that does not fit, and acquire() then never finds the slot holding the pack: it would erase and rebuild
 // the slot at every boot. The worst case, as build() reserves it: the header, the table (2 B per key), and the pack's
-// payload, which is strings under gen_i18n.py's limit (FALLBACK, the 15-bit offset) plus a 4 B hash per entry. A pack
-// may carry keys this build stripped, so its entries are bounded at twice this build's keys.
+// payload, which is text under gen_i18n.py's limit for a CJK language (MAX_CJK_TEXT_BYTES) plus a 4 B hash per entry. A
+// pack may carry keys this build stripped, so its entries are bounded at twice this build's keys. When an assertion
+// below fails, lower that limit: the text has room to give (docs/i18n.md).
 constexpr uint32_t SLOT_KEYS = static_cast<uint32_t>(StrId::_COUNT);
 constexpr uint32_t SLOT_STRINGS_WORST =
-    FlashLangPartition::HEADER_BYTES + align4(2 * SLOT_KEYS) + FlashLangPartition::FALLBACK + 4 * (2 * SLOT_KEYS);
+    FlashLangPartition::HEADER_BYTES + align4(2 * SLOT_KEYS) + i18n_strings::MAX_CJK_TEXT_BYTES + 4 * (2 * SLOT_KEYS);
 constexpr uint32_t SLOT_FACE_ROOM = FlashFontPartition::LANG_RESERVED_BYTES - align4(SLOT_STRINGS_WORST);
 static_assert(SIZE_COUNT == 2 && LANGUAGE_COUNT == 4, "a CJK UI size or language was added: add its faces below");
 static_assert(slotBytesOf(cjk_ui_zh_10PackedBytes, cjk_ui_zh_10Glyphs) +

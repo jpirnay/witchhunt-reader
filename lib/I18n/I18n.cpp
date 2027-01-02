@@ -8,6 +8,7 @@
 #include <I18nStrings.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <NorFlash.h>
 #include <Serialization.h>
 
 #include <cstdio>
@@ -31,6 +32,10 @@ static constexpr auto KEY_COUNT = static_cast<uint16_t>(StrId::_COUNT);
 static_assert(langpack::WINDOW_BYTES == FlashLangPartition::INFLATE_RING_BYTES, "the packs' window is the slot's ring");
 static_assert(langpack::WINDOW_BYTES + langpack::IO_BYTES <= FlashLangPartition::SCRATCH_BYTES,
               "a pack inflates in the scratch the slot builder lends");
+// The flash font cache maps its glyphs through the pages the slot leaves it (the C3 has 128 for everything). A
+// language without CJK UI faces takes one, with as much text as gen_i18n.py lets it have.
+static_assert(FlashLangPartition::HEADER_BYTES + 2 * (KEY_COUNT + 1) + MAX_TEXT_BYTES <= NorFlash::kMapPageBytes,
+              "a language's texts no longer fit one flash map page: lower MAX_TEXT_BYTES in gen_i18n.py");
 
 // Card mode's file: the active language's strings unpacked, beside the packs (a small folder, so an open of it does not
 // scan /.crosspoint's cache folders for long).
@@ -72,9 +77,9 @@ const char* I18n::get(StrId id) const {
   }
 
   // FALLBACK: the language pack has no string for this key, so it reads as English. English itself
-  // never carries the flag.
+  // has an offset for every key.
   const uint16_t off = _active.offsets[index];
-  if (off & FlashLangPartition::FALLBACK) return english(id);
+  if (off == FlashLangPartition::FALLBACK) return english(id);
   return _active.data + off;
 }
 

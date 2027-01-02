@@ -56,10 +56,25 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 # one. See docs/i18n.md.
 DEFLATE_WINDOW_BITS = 12
 
-# A string's offset in the flash slot has to fit in the low 15 bits of a
-# uint16_t, because bit 15 is FlashLangPartition::FALLBACK ("read English"). It
-# bounds one language's translated text, not the total.
-MAX_BLOB_BYTES = 0x8000
+# How much text one language may have, the closing NULs included. An offset in the flash slot is a uint16_t whose
+# 0xFFFF (FlashLangPartition::FALLBACK) means "read English", so 65,535 is the most there could be. 60,000 keeps the
+# texts, their table and the slot's header on one 64 KB flash map page; a second one would come out of the font cache
+# (the assertion is in I18n.cpp).
+MAX_TEXT_BYTES = 60_000
+
+# The same for Chinese, Japanese and Korean, whose UI faces share the 128 KB slot with the texts. src/CjkUiFonts.cpp
+# asserts that the largest faces fit beside this much. Never go past 50,000: that is what 2.60 has left beside its own
+# Traditional Chinese faces, and it reserves room for the whole pack.
+MAX_CJK_TEXT_BYTES = 38_000
+
+# The languages with UI faces of their own (ui_font_coverage.CJK_UI_LANGUAGES, and LANGUAGES in src/CjkUiFonts.cpp).
+CJK_LANGUAGES = frozenset(("JA", "KO", "ZH", "ZT"))
+
+# What a release up to 2.60 can hold, whose table has 15 bits for an offset. It reads the same packs and skips the keys
+# it does not know, so only the texts of the keys in RELEASED_KEYS_FILE count. Past it that release cannot build its
+# slot, and its whole interface reads in English.
+RELEASED_MAX_TEXT_BYTES = 0x7FFF
+RELEASED_KEYS_FILE = "released-keys.txt"
 
 # A language with less room than this is named at every build. Pull requests that each stay within the limit can go past
 # it together, and then master does not build (#1421).
@@ -263,56 +278,83 @@ def pack_file_name(code: str) -> str:
 def language_packs(translations_dir: str) -> List[Tuple[str, str, bytes]]:
     """Every language's pack but English's, from the YAML files with every key: (family folder, file name, file bytes).
     Unused keys count too, as an older firmware may show them. One taken out of the YAML files is English there once
-    that firmware loads a new pack."""
+    that firmware loads a new pack. Raises ValueError, naming every language concerned, when one has more text than a
+    reader can hold."""
     languages, names, keys, translations, _ = load_translations(translations_dir)
     check_key_hashes(keys)
+    released = load_released_hashes(translations_dir)
     stems = {}
     for path in sorted(Path(translations_dir).glob("*.yaml")):
         stems[parse_yaml_file(str(path))["_language_code"]] = path.stem
     en_values = [translations[k][0] for k in keys]
     packs = []
-    over = []
+    over: List[str] = []
     for idx, code in enumerate(languages):
         if idx == 0:
             continue
         values = [translations[k][idx] for k in keys]
         payload, entries = pack_payload(keys, values, en_values)
-        # The slot addresses a string with 15 bits, and holds no more than the pack's strings.
-        string_bytes = len(payload) - 4 * entries
-        if string_bytes >= MAX_BLOB_BYTES:
-            over.append(f"{stems[code]}.yaml has {string_bytes - (MAX_BLOB_BYTES - 1)} bytes of text too many")
-            continue
         data = build_pack_file(code, names[idx], payload, entries)
         # What the device will read back, checked here so a format mistake fails the build.
         header, decoded, _ = read_pack_file(data)
         expected = {key_hash(k): v for k, v, en in zip(keys, values, en_values) if v and v != en}
         if decoded != expected or header["code"] != code.lower() or header["name"] != names[idx]:
             raise ValueError(f"Language {code}: the pack does not read back as written")
+        room, released_room = pack_room(data, released)
+        if room < 0:
+            over.append(f"{stems[code]}.yaml has {-room:,} bytes of text too many: a reader holds"
+                        f" {max_text_bytes(code):,}. Shorten texts there, or take unused ones out of every language")
+        if released_room < 0:
+            over.append(f"{stems[code]}.yaml has {-released_room:,} bytes too many in the texts that 2.60 and earlier"
+                        f" know: those releases hold {RELEASED_MAX_TEXT_BYTES:,} and read in English past that. Shorten"
+                        " texts of older keys there; the text of a key newer than 2.60 does not count")
         packs.append((pack_family_name(stems[code]), pack_file_name(code), data))
     if over:
-        raise ValueError(f"{'; '.join(over)}. A language may have {MAX_BLOB_BYTES - 1:,}: shorten texts there, or take"
-                         " unused ones out of every language")
+        raise ValueError("\n  ".join(over))
     return packs
 
 
-def pack_room(data: bytes) -> int:
-    """How many more bytes of text the language of this pack may have."""
-    _, strings, _ = read_pack_file(data)
-    return MAX_BLOB_BYTES - 1 - sum(len(s.encode("utf-8")) + 1 for s in strings.values())
+def load_released_hashes(translations_dir: str) -> Set[int]:
+    """The hashes of the keys the releases with the smaller limit know (RELEASED_KEYS_FILE, beside the YAML folder)."""
+    path = Path(translations_dir).resolve().parent / RELEASED_KEYS_FILE
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return {key_hash(line) for line in lines if line.startswith("STR_")}
 
 
-def low_room_warnings(packs: List[Tuple[str, str, bytes]], yaml_files: Dict[str, str], github: bool = False) -> List[str]:
-    """One line for each language that has less than LOW_ROOM_BYTES left. `yaml_files` names a pack family's YAML file.
-    With `github`, in the form that GitHub shows on the pull request."""
+def max_text_bytes(code: str) -> int:
+    """How much text the language may have in this firmware."""
+    return MAX_CJK_TEXT_BYTES if code.upper() in CJK_LANGUAGES else MAX_TEXT_BYTES
+
+
+def pack_room(data: bytes, released: Set[int]) -> Tuple[int, int]:
+    """How many more bytes of text the language of this pack may have: in all, and in the texts of the `released` keys,
+    which the releases up to 2.60 have to hold too. Below zero: that many too many."""
+    header, strings, _ = read_pack_file(data)
+    sizes = {h: len(s.encode("utf-8")) + 1 for h, s in strings.items()}
+    return (max_text_bytes(str(header["code"])) - sum(sizes.values()),
+            RELEASED_MAX_TEXT_BYTES - sum(size for h, size in sizes.items() if h in released))
+
+
+def low_room_warnings(packs: List[Tuple[str, str, bytes]], yaml_files: Dict[str, str], released: Set[int],
+                      github: bool = False) -> List[str]:
+    """A line for each limit that a language has less than LOW_ROOM_BYTES left of. `yaml_files` names a pack family's
+    YAML file. With `github`, in the form that GitHub shows on the pull request."""
     lines = []
-    for family, _, data in packs:
-        room = pack_room(data)
-        if room >= LOW_ROOM_BYTES:
-            continue
-        name = yaml_files[family]
-        text = (f"{name} has room for {room} more bytes of text, of {MAX_BLOB_BYTES - 1:,}. Past that no build runs:"
-                " keep new texts short there, or take unused ones out of every language.")
-        lines.append(f"::warning file=lib/I18n/translations/{name},line=1::{text}" if github else f"  WARNING: {text}")
+    for family, name, data in packs:
+        yaml = yaml_files[family]
+        room, released_room = pack_room(data, released)
+        texts = []
+        if room < LOW_ROOM_BYTES:
+            texts.append(f"{yaml} has room for {room} more bytes of text, of {max_text_bytes(name.split('.')[0]):,}."
+                         " Past that no build runs: keep new texts short there, or take unused ones out of every"
+                         " language.")
+        if released_room < LOW_ROOM_BYTES:
+            texts.append(f"{yaml} has room for {released_room} more bytes, of {RELEASED_MAX_TEXT_BYTES:,}, in the texts"
+                         " that 2.60 and earlier know. Past that no build runs: do not make those texts longer there."
+                         " The text of a key newer than 2.60 does not count.")
+        for text in texts:
+            lines.append(f"::warning file=lib/I18n/translations/{yaml},line=1::{text}" if github
+                         else f"  WARNING: {text}")
     return lines
 
 
@@ -879,6 +921,11 @@ def generate_keys_header(
     lines.append("};")
     lines.append("extern const LegacyLayout LEGACY_LAYOUTS[];")
     lines.append(f"constexpr uint8_t LEGACY_LAYOUT_COUNT = {len(legacy_layouts)};")
+    lines.append("")
+    lines.append("// The most text a language's pack may bring, the closing NULs included, and the same for a language")
+    lines.append("// whose UI faces share the slot with its texts. The generator refuses a pack with more.")
+    lines.append(f"constexpr uint32_t MAX_TEXT_BYTES = {MAX_TEXT_BYTES};")
+    lines.append(f"constexpr uint32_t MAX_CJK_TEXT_BYTES = {MAX_CJK_TEXT_BYTES};")
     lines.append("}  // namespace i18n_strings")
     lines.append("")
 
@@ -1046,9 +1093,7 @@ def generate_strings_cpp(
     lines.append("};")
     lines.append("")
 
-    # Per-language flat string blobs and offset tables.
-    # Non-English languages skip strings identical to English; their offset
-    # tables use bit 15 (0x8000) to flag "use English blob at offset & 0x7FFF".
+    # English as a flat string blob and its offset table.
     lines.append("namespace i18n_strings {")
     lines.append("")
 
@@ -1061,11 +1106,8 @@ def generate_strings_cpp(
     for s in en_strings:
         en_offsets.append(current_offset)
         current_offset += len(s.encode("utf-8")) + 1
-    if current_offset > 0x7FFF:
-        raise ValueError(
-            f"Language {en_code}: blob size ({current_offset} bytes) exceeds "
-            "15-bit offset limit (32767)"
-        )
+    if current_offset > MAX_TEXT_BYTES:
+        raise ValueError(f"Language {en_code}: {current_offset:,} bytes of text, of {MAX_TEXT_BYTES:,}")
 
     lines.append(f"const char STRINGS_{en_code}_DATA[] =")
     for text in en_strings:
@@ -1282,6 +1324,7 @@ def main(
     # without __file__.
     sources.append(font_root.parents[1] / "scripts" / "gen_i18n.py")
     sources += list((Path(translations_dir).parent / "legacy").glob("*.keys"))
+    sources.append(Path(translations_dir).parent / RELEASED_KEYS_FILE)
     if not force and all(t.exists() for t in targets):
         oldest_target = min(t.stat().st_mtime for t in targets)
         newest_source = max(s.stat().st_mtime for s in sources)
@@ -1368,7 +1411,7 @@ def main(
         # The firmware builds strip unused keys, the host tests' run does not: one job puts the note on the pull request.
         yaml_files = {pack_family_name(path.stem): path.name for path in Path(translations_dir).glob("*.yaml")}
         on_github = os.environ.get("GITHUB_ACTIONS") == "true" and not strip_unused
-        for line in low_room_warnings(packs, yaml_files, on_github):
+        for line in low_room_warnings(packs, yaml_files, load_released_hashes(translations_dir), on_github):
             print(line)
 
         if verbose and unused_set:

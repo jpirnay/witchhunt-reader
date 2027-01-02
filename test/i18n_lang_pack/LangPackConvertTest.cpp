@@ -207,7 +207,7 @@ TEST_P(LangPackConvertTest, ConvertedItReadsAsGermanAgain) {
   ASSERT_TRUE(flp::acquire(3, langpack::slotStamp(h, i18n_strings::KEY_LAYOUT_STAMP), KEY_COUNT,
                            flp::Strings{h.rawLen, &Job::produce, &job}, nullptr, &m));
   const auto title = static_cast<size_t>(StrId::STR_SETTINGS_TITLE);
-  ASSERT_EQ(m.offsets[title] & flp::FALLBACK, 0);
+  ASSERT_NE(m.offsets[title], flp::FALLBACK);
   EXPECT_STREQ(m.data + m.offsets[title], expected.at(langpack::keyHash("STR_SETTINGS_TITLE")).c_str());
   size_t german = 0;
   for (uint16_t id = 0; id < KEY_COUNT; ++id) {
@@ -216,7 +216,7 @@ TEST_P(LangPackConvertTest, ConvertedItReadsAsGermanAgain) {
       EXPECT_EQ(m.offsets[id], flp::FALLBACK) << "a key 2.40 left to English reads as English";
       continue;
     }
-    ASSERT_EQ(m.offsets[id] & flp::FALLBACK, 0);
+    ASSERT_NE(m.offsets[id], flp::FALLBACK);
     EXPECT_EQ(std::string(m.data + m.offsets[id]), it->second);
     ++german;
   }
