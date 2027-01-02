@@ -135,7 +135,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `images.bin`, `images.pending` | EPUB | `EpubImageManifest::VERSION` (5) | Image sizes, 12 B per image (FNV-1a 64 of its path in the EPUB, width, height), and the queue of images whose size is still to be read |
 | `img_<hash><ext>`, `<image>.1bit.pxc`, `<image>.bw.pxc`, `<image>.bayer.pxc` | EPUB | `PixelCache::PXC_MAGIC` | Images extracted from the book (`<hash>` is FNV-1a 64 of the entry), and their dithered pixel caches: `u16` magic, `u16` width, `u16` height, 2-bit pixels. The B/W pass draws `.1bit.pxc`, the gray passes `.bayer.pxc` over it; the first holds that one's blacks and whites. With Images set to Black & White no gray pass follows, and the B/W pass draws `.bw.pxc` instead, a cache of its own (`OneBitRule`). A GIF's `.1bit.pxc` is `.mono.pxc`: up to 2.60 the old name held its four-level dither |
 | `cover.img` | EPUB | none | The cover image's bytes, extracted once (or copied from a cover sidecar). Written as `cover.img.part` and renamed when it is whole |
-| `linkstack.bin` | EPUB, TXT, Markdown | `EpubLinkBackStack::kVersion` (2) | The link Back stack: [below](#linkstackbin) |
+| `linkstack.bin` | EPUB, TXT, Markdown | `EpubLinkBackStack::kVersion` (3) | The Back stack of links and jumps: [below](#linkstackbin) |
 | `fonts.bin`, `fonts/<style>.ttf`, `fonts/accent<n>/<style>.ttf` | EPUB | `BookFonts::kVersion` (8) | The book's embedded body and accent fonts (Publisher Fonts): [below](#fontsbin) |
 | `bodysize.bin` | EPUB, TXT, Markdown | `BodySize::kVersion` (1) | The size of the book's running text, for Normalize Font Size (`lib/Epub/Epub/BodySize.h`): `u8` version, `u8` body size in percent of the reader's size (0: an older firmware's measurement failed), `u8` its failed attempts. Written by the first chapter build with 8,000 characters of running text (`BodySize::kDecideChars`) while the book has none, removed when the CSS is compiled again |
 | `kosync_push.bin` | EPUB | `LastPush::kVersion` (2) | Our last KOReader push: [below](#kosync_pushbin) |
@@ -553,20 +553,21 @@ A record that is there and cannot be read (`RecordFile::read()`) is not taken fo
 
 ## `linkstack.bin`
 
-The EPUB reader's Back stack of followed links (footnotes and others), beside `progress.bin`, so Back still returns to the link's origin after sleep or a reopen (`EpubLinkBackStack` in `src/activities/reader/EpubLinkBackStack.h`):
+The EPUB reader's Back stack of followed links (footnotes and others) and of jumps (from the contents, a bookmark, **Go to %** or a printed page), beside `progress.bin`, so Back still returns to where the link or the jump was made from after sleep or a reopen (`EpubLinkBackStack` in `src/activities/reader/EpubLinkBackStack.h`):
 
 ```text
-u8 version              EpubLinkBackStack::kVersion (2)
+u8 version              EpubLinkBackStack::kVersion (3)
 u8 depth                1..3 (kMaxDepth); a full stack drops its oldest entry
 depth x {               oldest first
   u16 spine, u16 page
   u16 pageCount, u16 paragraph    0 = unknown / none
   u32 visibleOffset               where the page starts in the chapter's text; 0xFFFFFFFF = unknown
   u16 picture, u16 pictures       as in progress.bin; picture 0xFFFE = unknown
+  u8 pagesLeft                    a jump's: pages still to be read before the entry lapses; 0 = a link's, which stays
 }
 ```
 
-An empty stack is stored as no file. The file is written when the reader closes the book (and before a heap-recovery restart), and removed as soon as the stack changes while a copy is on the card, to be written again on the next close. Version 1 (up to 2.60.0-rc.2) ends an entry at the paragraph and is still read. A file of another version, of a size that does not match its depth, or naming a spine item the book no longer has is ignored and deleted. An entry is restored like a saved position: by its text, else by its paragraph, else by its page rescaled to the page count, so it survives a layout change.
+An empty stack is stored as no file. The file is written when the reader closes the book (and before a heap-recovery restart), and removed as soon as the stack changes while a copy is on the card, to be written again on the next close. Version 2 (2.60) ends an entry at the pictures, version 1 (up to 2.60.0-rc.2) at the paragraph; both are still read. A file of another version, of a size that does not match its depth, or naming a spine item the book no longer has is ignored and deleted. An entry is restored like a saved position: by its text, else by its paragraph, else by its page rescaled to the page count, so it survives a layout change.
 
 ## `font_names.bin`
 

@@ -3371,7 +3371,7 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
         section->currentPage = std::max(0, *landed + navTarget.thenPages);
         LOG_INF("ERS", "Background-C spine=%d: target resolved mid-build to page %d", currentSpineIndex,
                 section->currentPage);
-        settleFollowedLink(section->currentPage);
+        settleBackStack(section->currentPage);
         noteLandedText(navTarget);
         // A target in the text is saved as that text (savePlaceInText).
         if (navTarget.kind != NavigationTarget::Kind::VisibleOffset) postPlaceDuringBuild();
@@ -3476,7 +3476,7 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
     }
   } else {
     resolveTargetInSection();
-    settleFollowedLink(section->currentPage);
+    settleBackStack(section->currentPage);
   }
   anchorNavTargetToCurrentPage();
   forceLoadLargeImages = false;
@@ -3838,6 +3838,7 @@ void EpubReaderActivity::jumpToPercent(const int percent) {
   // Reset state so render() reloads and repositions on the target spine.
   {
     RenderLock lock(*this);
+    pushJumpOrigin();
     currentSpineIndex = targetSpineIndex;
     navTarget = NavigationTarget::makePercent(spineProgress);
     section.reset();
@@ -3961,6 +3962,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             ReaderUtils::enforceExitFullRefresh(renderer);
             RenderLock lock(*this);
             const int entry = std::get<ChapterResult>(result.data).tocIndex;
+            pushJumpOrigin();
             jumpToChapter(ChapterJump::toEntry(*epub, currentSpineIndex, section.get(), entry));
           });
       break;
@@ -4039,6 +4041,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             }
             {
               RenderLock lock(*this);
+              pushJumpOrigin();
               placeWasAskedFor();
               currentSpineIndex = spineIdx;
               navTarget =
@@ -4089,8 +4092,11 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             if (!result.isCancelled) {
               const auto& starred = std::get<StarredPageResult>(result.data);
               RenderLock lock(*this);
+              const bool elsewhere =
+                  currentSpineIndex != starred.spineIndex || !section || section->currentPage != starred.pageNumber;
+              if (elsewhere) pushJumpOrigin();
               placeWasAskedFor();
-              if (currentSpineIndex != starred.spineIndex || !section || section->currentPage != starred.pageNumber) {
+              if (elsewhere) {
                 navTarget =
                     starJumpTarget(static_cast<uint16_t>(starred.spineIndex), static_cast<uint16_t>(starred.pageNumber),
                                    Section::layoutFingerprintFor(*epub, starred.spineIndex, makeSectionBuildParams()));
@@ -5216,6 +5222,7 @@ void EpubReaderActivity::pageTurn(bool isForwardTurn) {
     usePreRenderedBuffer = true;
     sessionPagesAdvanced++;
     globalReadingSessionTracker().onPageTurn();
+    notePageRead();
     lastPageTurnTime = millis();
     ReaderUtils::powerPanelForTurn();
     requestUpdate();
@@ -5236,6 +5243,7 @@ void EpubReaderActivity::pageTurn(bool isForwardTurn) {
 
   sessionPagesAdvanced++;
   globalReadingSessionTracker().onPageTurn();
+  notePageRead();
   // Page state advanced without using a pre-render. Drop any pre-render that was
   // scheduled for the page we just left: otherwise the coalesced render() would
   // classify as a PreRender pass and try to pre-render the *new* current page's
@@ -6915,7 +6923,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   LOG_DBG("ERS", "resolveInto: navTarget.kind=%d pageCount=%d", (int)navTarget.kind, (int)section->pageCount);
   resolveTargetInSection();
   LOG_DBG("ERS", "resolveInto result: currentPage=%d", (int)section->currentPage);
-  settleFollowedLink(section->currentPage);
+  settleBackStack(section->currentPage);
   anchorNavTargetToCurrentPage();
   forceLoadLargeImages = false;
   pageHasPlaceholders = false;
@@ -9057,6 +9065,7 @@ void EpubReaderActivity::jumpToChapter(const ChapterJump& jump) {
   // there a second time.
   if (!jump.page) return;
   section->currentPage = *jump.page;
+  settleBackStack(section->currentPage);
   anchorNavTargetToCurrentPage();
   if (section->hasActiveBuild()) postPlaceDuringBuild();
   forceLoadLargeImages = false;
@@ -9754,8 +9763,8 @@ EpubReaderActivity::NavigationTarget EpubReaderActivity::savedPositionTarget(con
                                          saved.visibleOffset.value_or(NavigationTarget::kNoOffset), saved.picture);
 }
 
-bool EpubReaderActivity::pushLinkOrigin() {
-  if (!section) return false;
+std::optional<EpubReaderActivity::SavedPosition> EpubReaderActivity::positionShown() const {
+  if (!section) return std::nullopt;
   SavedPosition saved;
   saved.spineIndex = currentSpineIndex;
   saved.pageNumber = section->currentPage;
@@ -9772,22 +9781,71 @@ bool EpubReaderActivity::pushLinkOrigin() {
     saved.visibleOffset = place->offset;
     saved.picture = place->picture;
   }
-  EpubLinkBackStack::push(savedPositions, footnoteDepth, sessionLinkDepth_, saved);
+  return saved;
+}
+
+bool EpubReaderActivity::pushLinkOrigin() {
+  auto saved = positionShown();
+  if (!saved) return false;
+  saved->openDetour = true;
+  EpubLinkBackStack::push(savedPositions, footnoteDepth, *saved);
   noteLinkBackStackChanged();
-  LOG_DBG("ERS", "Saved position [%d]: spine %d, page %d, paragraph %d", footnoteDepth, saved.spineIndex,
-          saved.pageNumber, saved.hasParagraph ? saved.paragraphIndex : -1);
+  LOG_DBG("ERS", "Saved position [%d]: spine %d, page %d, paragraph %d", footnoteDepth, saved->spineIndex,
+          saved->pageNumber, saved->hasParagraph ? saved->paragraphIndex : -1);
   return true;
+}
+
+std::optional<EpubReaderActivity::SavedPosition> EpubReaderActivity::positionBeforeJump() const {
+  // The book's start, shown until the place the reader left off at could be read: not where they were.
+  if (savedPlaceAwaited()) return std::nullopt;
+  const bool reached =
+      section && (!section->hasActiveBuild() || navTarget.turnsDuringBuild(section->activeBuildPageCount()));
+  if (reached) return positionShown();
+  // Away again before the chapter of a saved place was laid out: still that place. Any other target is one the reader
+  // has not seen, and the jump or link that led to it has its own entry.
+  if (!navTarget.savedPage) return std::nullopt;
+  SavedPosition saved;
+  saved.spineIndex = currentSpineIndex;
+  const bool byText = navTarget.kind == NavigationTarget::Kind::VisibleOffset;
+  saved.pageNumber = byText ? navTarget.fallbackPage : navTarget.page;
+  saved.pageCount = navTarget.cachedSpineIdx == currentSpineIndex ? navTarget.cachedPageCount : 0;
+  saved.paragraphIndex = navTarget.restoreParagraph;
+  saved.hasParagraph = saved.paragraphIndex != 0;
+  const uint32_t offset = byText ? navTarget.visibleOffset : navTarget.restoreOffset;
+  if (offset != NavigationTarget::kNoOffset) {
+    saved.visibleOffset = offset;
+    saved.picture = navTarget.picture;
+  }
+  return saved;
+}
+
+void EpubReaderActivity::pushJumpOrigin() {
+  if (!EpubLinkBackStack::pushJump(savedPositions, footnoteDepth, positionBeforeJump())) return;
+  noteLinkBackStackChanged();
+  const SavedPosition& saved = savedPositions[footnoteDepth - 1];
+  LOG_DBG("ERS", "Jump: Back goes to position [%d]: spine %d, page %d", footnoteDepth, saved.spineIndex,
+          saved.pageNumber);
+}
+
+void EpubReaderActivity::notePageRead() {
+  if (turnGapMs_ < EpubLinkBackStack::kReadPageMs) return;
+  if (EpubLinkBackStack::readOn(savedPositions, footnoteDepth)) noteLinkBackStackChanged();
 }
 
 // Following a note's "Return" link pushed the note as one more Back entry, so Back from the reader's
 // own page went to the note again, and the KOSync push on sleep kept waiting for a return that had
-// happened (sessionLinkDepth_ stayed above 0). Now a link that lands where an earlier one was
+// happened (EpubLinkBackStack::onDetour). Now a link that lands where an earlier one was
 // followed from unwinds the stack to below that entry, the same entries Back would have popped.
 // Checked where the page is known rather than when the link is tapped: a link into another spine
 // has no page until that spine's section is open.
-void EpubReaderActivity::settleFollowedLink(const int page) {
-  if (!navTarget.followedLink) return;
-  navTarget.followedLink = false;
+//
+// A jump that came out where it started (the chapter the reader is at the start of, the percent they were at) leaves
+// nothing to go back to either: Back would stay on the page.
+void EpubReaderActivity::settleBackStack(const int page) {
+  const bool byLink = std::exchange(navTarget.followedLink, false);
+  const bool jumpFromHere = EpubLinkBackStack::jumpOpen(savedPositions, footnoteDepth) &&
+                            savedPositions[footnoteDepth - 1].spineIndex == currentSpineIndex;
+  if (!byLink && !jumpFromHere) return;
   // An origin from before the chapter was laid out anew has a page of that layout: the one its text is on now.
   for (int i = 0; i < footnoteDepth; i++) {
     SavedPosition& origin = savedPositions[i];
@@ -9797,11 +9855,16 @@ void EpubReaderActivity::settleFollowedLink(const int page) {
     origin.pageNumber = *now;
     origin.pageCount = section->hasActiveBuild() ? 0 : section->pageCount;
   }
-  const int depth = EpubLinkBackStack::returnDepth(savedPositions, footnoteDepth, currentSpineIndex, page);
+  int depth = -1;
+  if (byLink) {
+    depth = EpubLinkBackStack::returnDepth(savedPositions, footnoteDepth, currentSpineIndex, page);
+  } else if (savedPositions[footnoteDepth - 1].pageNumber == page) {
+    depth = footnoteDepth - 1;
+  }
   if (depth < 0) return;
-  LOG_DBG("ERS", "Link returned to saved position [%d] (spine %d, page %d); Back stack %d -> %d", depth,
-          currentSpineIndex, page, footnoteDepth, depth);
-  while (footnoteDepth > depth) EpubLinkBackStack::pop(footnoteDepth, sessionLinkDepth_);
+  LOG_DBG("ERS", "Returned to saved position [%d] (spine %d, page %d); Back stack %d -> %d", depth, currentSpineIndex,
+          page, footnoteDepth, depth);
+  while (footnoteDepth > depth) EpubLinkBackStack::pop(footnoteDepth);
   noteLinkBackStackChanged();
 }
 
@@ -9812,7 +9875,7 @@ void EpubReaderActivity::restoreSavedPosition() {
     // do: a heap-recovery reboot saves the stack from the render task (maybeRestartForFragmentedHeap),
     // and between the two it could write back the entry just popped.
     RenderLock lock(*this);
-    EpubLinkBackStack::pop(footnoteDepth, sessionLinkDepth_);
+    EpubLinkBackStack::pop(footnoteDepth);
     noteLinkBackStackChanged();
     const auto& pos = savedPositions[footnoteDepth];
     LOG_DBG("ERS", "Restoring position [%d]: spine %d, page %d, paragraph %d", footnoteDepth, pos.spineIndex,
@@ -9841,7 +9904,6 @@ void EpubReaderActivity::loadLinkBackStack() {
     Storage.remove(path.c_str());
     return;
   }
-  // sessionLinkDepth_ stays 0: none of these links was followed in this session.
   footnoteDepth = depth;
   linkStackOnDisk_ = true;
   LOG_DBG("ERS", "Loaded link stack, depth %d", depth);
@@ -10977,6 +11039,7 @@ void EpubReaderActivity::carryOutButtonAction(const CrossPointSettings::BUTTON_A
                                  ReaderUtils::enforceExitFullRefresh(renderer);
                                  RenderLock lock(*this);
                                  const int entry = std::get<ChapterResult>(result.data).tocIndex;
+                                 pushJumpOrigin();
                                  jumpToChapter(ChapterJump::toEntry(*epub, currentSpineIndex, section.get(), entry));
                                });
       }

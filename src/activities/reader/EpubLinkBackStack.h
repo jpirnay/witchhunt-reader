@@ -1,16 +1,23 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 
 #include "EpubProgressRecord.h"
 
-// The EPUB reader's link Back stack: where each followed link (footnote or not) was tapped, newest
-// last, so Back returns there instead of closing the book. Kept beside progress.bin as
-// linkstack.bin, little-endian:
-//   version(1) depth(1) then depth x [spine(2) page(2) pageCount(2) paragraph(2) offset(4) picture(2) pictures(2)]
-// Version 1 (up to 2.60.0-rc.2) ends an entry at the paragraph and is read as well.
+// The EPUB reader's Back stack: where each followed link (footnote or not) was tapped, newest last, so Back returns
+// there instead of closing the book, and where the reader was before a jump (from the contents, a bookmark, Go to % or
+// a printed page). Kept beside progress.bin as linkstack.bin, little-endian:
+//   version(1) depth(1) then depth x [spine(2) page(2) pageCount(2) paragraph(2) offset(4) picture(2) pictures(2)
+//                                     pagesLeft(1)]
+// Version 2 (2.60) ends an entry at the pictures, version 1 (up to 2.60.0-rc.2) at the paragraph; both are read.
+//
+// A link is a detour: its entry stays until the reader comes back. A jump may just as well be where the reader wants to
+// go on, and Back then has to leave the book as it always did. So a jump's entry lapses once the reader has read on a
+// few pages at the new place (readOn()), and jumps made before that, looking for the place, share the first one's entry
+// (jumpOpen()): Back goes to where the reader was reading, not to the last wrong guess.
 //
 // It is persisted so a stack survives sleep and a reopen: the reader reopens on the page it was
 // showing, which for a followed link is the destination, and without the stack Back on it closed
@@ -35,43 +42,89 @@ struct EpubLinkBackStack {
     bool hasParagraph = false;
     std::optional<uint32_t> visibleOffset;  // where the page starts in the chapter's text, under any layout
     EpubProgressRecord::PicturePage picture{EpubProgressRecord::PicturePage::kUnknown, 0};  // with a visibleOffset
+    // Pushed in this reader session, by a link or a search the reader has not come back from. Not stored: an entry
+    // read from linkstack.bin is for Back alone. While there is one the reader is on a detour (onDetour()).
+    bool openDetour = false;
+    // A jump's: how many pages the reader has still to read until this entry lapses. 0: it does not.
+    uint8_t pagesLeft = 0;
   };
 
+  // How many pages read after a jump make its new place the reader's own.
+  static constexpr uint8_t kPagesReadOn = 5;
+  // How long a page has to stay on screen to count as read. One left sooner was flipped past, looking for something.
+  static constexpr uint32_t kReadPageMs = 5000;
+
   static constexpr int kMaxDepth = 3;
-  static constexpr uint8_t kVersion = 2;
+  static constexpr uint8_t kVersion = 3;
+  static constexpr uint8_t kVersionWithoutJumps = 2;
   static constexpr uint8_t kVersionWithoutText = 1;
-  static constexpr size_t kEntrySize = 16;
+  static constexpr size_t kEntrySize = 17;
+  static constexpr size_t kEntrySizeWithoutJumps = 16;
   static constexpr size_t kEntrySizeWithoutText = 8;
   static constexpr uint32_t kNoOffset = UINT32_MAX;
   static constexpr size_t kMaxSize = 2 + kMaxDepth * kEntrySize;
 
-  // `sessionDepth` counts the entries on top of the stack that were pushed in this reader session;
-  // the ones below them were loaded from linkstack.bin, so it starts at 0 whatever was loaded. It
-  // is what "the reader is on a detour right now" means to anything that is not Back -- the KOSync
-  // push on sleep is skipped while it is non-zero -- and keeps that meaning exactly what it was
-  // before the stack outlived the session: a link followed and not yet returned from, this session.
-  // Only entries are persisted, never this count.
+  // Whether a link followed (or a search begun) in this session has not been returned from: what "the reader is on a
+  // detour right now" means to anything that is not Back. The KOSync push on sleep is skipped meanwhile. A stack loaded
+  // from linkstack.bin does not count, or every sleep until the reader pressed Back would skip it.
+  static bool onDetour(const Entry (&stack)[kMaxDepth], const int depth) {
+    for (int i = 0; i < depth; i++) {
+      if (stack[i].openDetour) return true;
+    }
+    return false;
+  }
 
   // A full stack drops its OLDEST entry, so Back from the newest jump always returns to where that
   // jump was made. Refusing the push instead -- what the reader used to do -- sent Back from a
   // fourth jump to the origin of the third, skipping the page the reader had just left.
-  static void push(Entry (&stack)[kMaxDepth], int& depth, int& sessionDepth, const Entry& origin) {
+  static void push(Entry (&stack)[kMaxDepth], int& depth, const Entry& origin) {
     if (depth >= kMaxDepth) {
       for (int i = 1; i < kMaxDepth; i++) stack[i - 1] = stack[i];
       depth = kMaxDepth - 1;
     }
     stack[depth++] = origin;
-    // Session entries are always the newest, so the oldest one dropped above is a loaded one for
-    // as long as any are left; once all are from this session the count simply stays at the depth.
-    if (sessionDepth < depth) sessionDepth++;
   }
 
-  // Removes the newest entry, which is a session one whenever any are left. The caller reads it at
-  // stack[depth] afterwards.
-  static void pop(int& depth, int& sessionDepth) {
-    if (depth <= 0) return;
-    depth--;
-    if (sessionDepth > 0) sessionDepth--;
+  // The newest entry is a jump's, and the reader has not settled at the new place yet.
+  static bool jumpOpen(const Entry (&stack)[kMaxDepth], const int depth) {
+    return depth > 0 && stack[depth - 1].pagesLeft > 0;
+  }
+
+  // The reader jumps away from `origin`. None: that place is not known, and only an open jump can be gone on from.
+  // True when the stack changed.
+  static bool pushJump(Entry (&stack)[kMaxDepth], int& depth, const std::optional<Entry>& origin) {
+    if (jumpOpen(stack, depth)) {
+      Entry& open = stack[depth - 1];
+      const bool changed = open.pagesLeft != kPagesReadOn;
+      open.pagesLeft = kPagesReadOn;
+      return changed;
+    }
+    if (!origin) return false;
+    push(stack, depth, *origin);
+    stack[depth - 1].openDetour = false;
+    stack[depth - 1].pagesLeft = kPagesReadOn;
+    return true;
+  }
+
+  // The reader has read a page and turned it. Jumps read on from long enough lapse, also below a link followed since.
+  // True when the stack changed.
+  static bool readOn(Entry (&stack)[kMaxDepth], int& depth) {
+    bool changed = false;
+    int kept = 0;
+    for (int i = 0; i < depth; i++) {
+      const bool jump = stack[i].pagesLeft > 0;
+      if (jump) changed = true;
+      if (jump && --stack[i].pagesLeft == 0) continue;
+      if (kept != i) stack[kept] = stack[i];
+      kept++;
+    }
+    depth = kept;
+    return changed;
+  }
+
+  // Removes the newest entry. The caller reads it at stack[depth] afterwards.
+  static void pop(int& depth) {
+    if (depth > 0) depth--;
   }
 
   // A link that lands back where an earlier one was followed from -- a note's "Return", a backlink
@@ -112,6 +165,7 @@ struct EpubLinkBackStack {
       put16(p + 10, static_cast<int>(offset >> 16));
       put16(p + 12, stack[i].picture.number);  // below 0 as in PicturePage, in two bytes
       put16(p + 14, stack[i].picture.of);
+      p[16] = stack[i].pagesLeft;
     }
     return 2 + depth * kEntrySize;
   }
@@ -121,9 +175,10 @@ struct EpubLinkBackStack {
   // the book no longer has. All or nothing: a stack missing an entry would send Back to the wrong
   // origin. `stack` is left untouched when the answer is 0.
   static int decode(const uint8_t* data, const size_t size, const int spineCount, Entry (&stack)[kMaxDepth]) {
-    if (size < 2 || (data[0] != kVersion && data[0] != kVersionWithoutText)) return 0;
-    const bool withText = data[0] == kVersion;
-    const size_t entrySize = withText ? kEntrySize : kEntrySizeWithoutText;
+    const size_t entrySize = size < 2 ? 0 : entrySizeOf(data[0]);
+    if (entrySize == 0) return 0;
+    const bool withText = data[0] != kVersionWithoutText;
+    const bool withJumps = data[0] == kVersion;
     const int depth = data[1];
     if (depth < 1 || depth > kMaxDepth || size != 2 + depth * entrySize) return 0;
     for (int i = 0; i < depth; i++) {
@@ -142,12 +197,26 @@ struct EpubLinkBackStack {
         e.visibleOffset = offset;
         e.picture = {static_cast<int16_t>(get16(p + 12)), get16(p + 14)};
       }
+      if (withJumps) e.pagesLeft = std::min(p[16], kPagesReadOn);
       stack[i] = e;
     }
     return depth;
   }
 
  private:
+  // 0 for a version this firmware does not read.
+  static size_t entrySizeOf(const uint8_t version) {
+    switch (version) {
+      case kVersion:
+        return kEntrySize;
+      case kVersionWithoutText:
+        return kEntrySizeWithoutText;
+      case kVersionWithoutJumps:
+        return kEntrySizeWithoutJumps;
+      default:
+        return 0;
+    }
+  }
   static void put16(uint8_t* out, const int value) {
     out[0] = static_cast<uint8_t>(value & 0xFF);
     out[1] = static_cast<uint8_t>((value >> 8) & 0xFF);

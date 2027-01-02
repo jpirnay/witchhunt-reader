@@ -158,6 +158,7 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | KOReader progress sync | ✅ exact page, register on the device | ✅ exact text position, sign up on the device, own sync server, syncs clippings and bookmarks |
 | Automatic sync | ✅ on closing a book; also on wake, sleep and while reading on ESP32-S3 boards | ⚠️ before sleep, when switched on (Sync On Sleep); else by hand |
 | Auto-rotate | ✅ follows the way the device is held (X3, X4 Classic, Picco) | ❌ |
+| Back after a jump from the contents, a bookmark or go to percent | ✅ returns to the page you were reading, until you have read on for five pages | ❌ leaves the book |
 | Tilt page turn by a forward/back flick | ✅ as well as left/right (X3, X4 Classic, Picco) | ❌ left/right |
 
 **Both have:** table of contents, footnotes and links with Back through the last three, go to percent,

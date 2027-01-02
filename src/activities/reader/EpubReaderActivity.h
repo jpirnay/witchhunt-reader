@@ -866,10 +866,6 @@ class EpubReaderActivity final : public Activity {
   static constexpr int MAX_FOOTNOTE_DEPTH = EpubLinkBackStack::kMaxDepth;
   SavedPosition savedPositions[MAX_FOOTNOTE_DEPTH] = {};
   int footnoteDepth = 0;
-  // How many of those entries were pushed in this reader session (EpubLinkBackStack::push). A stack
-  // loaded from linkstack.bin leaves it at 0: Back uses footnoteDepth, but the KOSync push on sleep
-  // is skipped only for a link followed this session, as it was before the stack was persisted.
-  int sessionLinkDepth_ = 0;
   // True while linkstack.bin exists and holds exactly the stack above. The first push or pop after
   // that deletes the file, and the reader's exit writes the stack only while this is false -- so the
   // file is written when the stack changed, never per page turn, and never disagrees with memory.
@@ -1507,6 +1503,18 @@ class EpubReaderActivity final : public Activity {
   void drawBookSearchOverlay(const Page& page, int marginLeft, int contentTop) const;
   // Where the reader is, onto the link Back stack, as a followed link saves it. False with no section to save.
   bool pushLinkOrigin();
+  // Before a jump from the contents, a bookmark, Go to % or a printed page, with the render lock held: Back returns to
+  // where the reader was, until they have read on at the new place (EpubLinkBackStack::pushJump, readOn). Not for a
+  // step to the next or previous chapter, which the step the other way takes back.
+  void pushJumpOrigin();
+  // The page on screen as an entry of the Back stack; nullopt without a chapter.
+  [[nodiscard]] std::optional<SavedPosition> positionShown() const;
+  // The same for a jump, which can be made before the page is there: then the saved place the reader was on the way to,
+  // or nullopt.
+  [[nodiscard]] std::optional<SavedPosition> positionBeforeJump() const;
+  // A turn off a page: one that was read, by the time it was on screen, counts for readOn(). Lock held, after
+  // turnGapMs_ is set.
+  void notePageRead();
   static NavigationTarget savedPositionTarget(const SavedPosition& saved);
 
   // --- The reader bars, live ---
@@ -1845,10 +1853,10 @@ class EpubReaderActivity final : public Activity {
   // there that opens, or none, and the sheet closes.
   void stepFootnoteSheet(size_t link, int delta);
   void restoreSavedPosition();
-  // A followed link's anchor has resolved to `page` of the current spine: if that is where an
-  // earlier link was followed from, unwinds the Back stack below it (EpubLinkBackStack::returnDepth).
-  // Called with the render lock held, wherever an Anchor target resolves.
-  void settleFollowedLink(int page);
+  // The reader has landed on `page` of the current spine. By a link: if that is where an earlier one was followed
+  // from, unwinds the Back stack below it (EpubLinkBackStack::returnDepth). By a jump: if that is the page it was made
+  // from, drops its entry. Called with the render lock held, wherever a target resolves.
+  void settleBackStack(int page);
   // Persistence of savedPositions, in linkstack.bin beside progress.bin (EpubLinkBackStack).
   // Loaded on open; written on exit (and before a heap-recovery reboot, which skips onExit) when
   // it changed; deleted at the first change after it was loaded. See linkStackOnDisk_.
