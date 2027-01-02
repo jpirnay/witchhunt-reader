@@ -47,7 +47,10 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 175;  // v175: a superscript or subscript stays with the CJK character it
+constexpr uint8_t SECTION_FILE_VERSION = 176;  // v176: a character an italic lacks is drawn in its font's upright
+                                               // style before another font is asked, and the CJK marks of such an
+                                               // italic are measured against that style's em;
+                                               // v175: a superscript or subscript stays with the CJK character it
                                                // stands on; v174: the reader's Word Spacing and Character Spacing;
                                                // v173: a chapter does not end at an error in its markup, nor do a
                                                // table's columns and the text a page's place is counted in;

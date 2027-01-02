@@ -96,7 +96,7 @@ and heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and
 | Publisher fonts (the book's embedded fonts) | ✅ body text, accents or both, on every board; Gothic beside Mincho from the installed Noto pair | ⚠️ boards with PSRAM only: all but the body font (the default), or all text |
 | A font of your choice in menus and titles | ❌ only their size, Normal or Large | ✅ a suitable family from the card |
 | A reading font drawn heavier | ✅ Font Weight, three steps, for TTF and OTF fonts and a book's own | ❌ |
-| Characters the reading font lacks | ✅ drawn from a font you choose (Backup Font) or the built-in Noto Sans; a `.cpfont` font takes Noto Sans only | ⚠️ filled from Noto Sans when a downloadable font is built, not on the reader |
+| Characters the reading font lacks | ✅ drawn from a font you choose (Backup Font) or the built-in Noto Sans, those only its italic lacks from its upright style; a `.cpfont` font takes Noto Sans only | ⚠️ filled from Noto Sans when a downloadable font is built, not on the reader |
 | A book in another script picks a font of that script | ✅ uses an installed family, or offers to download one | ❌ choose the font by hand |
 
 **Both have:** font downloads on the device, `.cpfont` fonts from the SD card in the sizes they were
