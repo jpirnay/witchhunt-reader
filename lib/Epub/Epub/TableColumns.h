@@ -189,7 +189,8 @@ class TableColumnReader {
   // level_ in the outermost open element that is left out, and in the one whose words are; 0: none is open.
   int skippedAt_ = 0;
   int wordsSkippedAt_ = 0;
-  int preAt_ = 0;  // the same of the outermost open <pre>, whose line feeds end lines
+  int preAt_ = 0;      // the same of the outermost open <pre>, whose line feeds end lines
+  int shiftedAt_ = 0;  // and of the outermost open <sup> or <sub>
 
   // The open cell.
   uint32_t line_ = 0;         // its open line
@@ -202,10 +203,12 @@ class TableColumnReader {
   char word_[48] = {};
   uint8_t wordBytes_ = 0;
   uint32_t wordWidth_ = 0;
-  uint32_t first_ = 0;        // its first character
-  uint32_t last_ = 0;         // its last one; 0 before the first
-  uint32_t beforePiece_ = 0;  // the character before what word_ holds, of the same word; 0: none
-  uint32_t lineLast_ = 0;     // the last character of the line's word before it
+  uint32_t first_ = 0;         // its first character
+  uint32_t last_ = 0;          // its last one; 0 before the first
+  uint32_t beforePiece_ = 0;   // the character before what word_ holds, of the same word; 0: none
+  uint32_t lineLast_ = 0;      // the last character of the line's word before it
+  uint32_t markStandsOn_ = 0;  // the character before the last <sup> or <sub> glued to one, of the same text; 0: none
+  bool lastShifted_ = false;   // last_ is in one
   bool dashEnds_ = false;
   bool digit_ = false;  // it has one
   // A character the parser's text buffer cut in two.

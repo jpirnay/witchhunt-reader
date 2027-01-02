@@ -40,6 +40,8 @@
  17. cjk-latin     a quarter em between Han or kana and Latin letters or digits, and none next to brackets,
                    full-width letters, half-width katakana or a source space (spec 5.4)
  18. push-in       a line that fits only pushed in (spec 5.3)
+ 19. note marks    a <sup> or <sub> after every 27th character, so that one meets each line end: it stays with the
+                   character it stands on, with no gap beside it in CJK text
 
 Each case paragraph opens with an indented first line (CSS text-indent), so the rule checker tells a
 paragraph's first line from a line the layout broke.
@@ -158,6 +160,14 @@ CJK_LATIN = (
 # breaker (hyphenation on) pushes it in.
 PUSH_IN = LONG_RUN[:32] + "、" + LONG_RUN[32:54] + "。" + LONG_RUN[54:]
 
+# Case 19: a note number, a two-character mark and a subscript, each after 26 to 29 characters of the run, and the gap
+# after a mark on a Latin word.
+NOTE_MARKS = "\n".join(
+    "<p>" + LONG_RUN[:n] + mark + LONG_RUN[n : n + 9] + "</p>"
+    for mark in ("<sup>1</sup>", "<sup>注二</sup>", "<sub>3</sub>")
+    for n in range(26, 30)
+) + "\n<p>新しいiPhone<sup>4</sup>は「引用」<sup>5</sup>。面積は10km<sup>2</sup>だ。</p>"
+
 CASES = [
     ("1. kinsoku", f"<p>{KINSOKU}</p>\n<p>{KINSOKU}</p>"),
     (
@@ -199,6 +209,7 @@ CASES = [
     ("16. emphasis dots", EMPHASIS),
     ("17. cjk-latin", CJK_LATIN),
     ("18. push-in", f"<p>{PUSH_IN}</p>"),
+    ("19. note marks", NOTE_MARKS),
 ]
 
 CHAPTER = """<?xml version="1.0" encoding="UTF-8"?>

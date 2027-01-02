@@ -7873,7 +7873,7 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
   const uint16_t id = nextImageId();
   const size_t tokens = currentTextBlock->size();
   currentTextBlock->addInlineObject(id, static_cast<uint16_t>(displayWidth), attachToPrevious, visibleTextOffset_,
-                                    /*yields=*/ornament);
+                                    /*yields=*/ornament, /*shifted=*/effectiveSup || effectiveSub);
   // Refused (the word arrays could not grow): the parse aborts at its next layout gate, as for a refused word.
   if (currentTextBlock->size() == tokens) return true;
   ImageBlock::capAltText(alt);

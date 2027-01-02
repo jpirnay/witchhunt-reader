@@ -337,7 +337,8 @@ chosen font offers; after you change the font and save, the list follows.
 
 The **search box** finds a setting in any category — press `/` anywhere on the page to focus it and
 `Escape` to clear it. You can also link straight to a panel (`/settings#<category>`, e.g.
-`/settings#controls`) or a search (`/settings?q=dictionary`):
+`/settings#controls`) or a search (`/settings?q=dictionary`). The category in such a link is its
+English name, whatever language the reader is set to:
 
 ![Searching the settings](images/web/settings-search.png)
 

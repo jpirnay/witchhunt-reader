@@ -208,6 +208,20 @@ TEST(InlineObjects, AnObjectBesideCjkBreaksAsACjkCharacterWould) {
   EXPECT_TRUE(lines[1].words.empty());
 }
 
+TEST(InlineObjects, ARaisedObjectStaysWithTheCharacterItMarks) {
+  // 字字字<sup><obj></sup>字: a note's icon goes to the next line with its character, and a line may end after it.
+  ParsedText text(false, false, aligned(CssTextAlign::Left));
+  text.addWord("字字字", kRegular);
+  text.addInlineObject(1, 10, /*attachToPrevious=*/true, 0, /*yields=*/false, /*shifted=*/true);
+  text.addWord("字", kRegular, false, /*attachToPrevious=*/true);
+  const auto lines = layout(text, 35);
+  ASSERT_EQ(2u, lines.size());
+  EXPECT_EQ((Words{"字", "字"}), lines[0].words);
+  EXPECT_EQ((Words{"字", "字"}), lines[1].words);
+  ASSERT_EQ(1u, lines[1].objects.size());
+  EXPECT_EQ(kGlyph, lines[1].objects[0].x);
+}
+
 TEST(InlineObjects, CjkAfterAnObjectBreaksAsCjkDoes) {
   // <obj>字字字 glued: the line may end after the object.
   ParsedText text(false, false, aligned(CssTextAlign::Left));
