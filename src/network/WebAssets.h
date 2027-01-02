@@ -68,6 +68,11 @@ bool serve(WebServer& server, web_bundle::Index index);
 // bundle has no such file or it cannot be served.
 bool serveScript(WebServer& server, const char* name);
 
+// /js/texts.js: the pages' texts in the language whose code is `language` ("ZT", I18n::getLanguageCode()), or an empty
+// script for one the bundle has no texts for, English above all: the pages themselves are English. The same address
+// answers for every language, so its ETag names the language too. False as for serve().
+bool serveTexts(WebServer& server, const char* language);
+
 // The release this build is published under ("" for unpublished builds such as
 // env:default), the repository it is published in, and the bundle's asset name.
 const char* releaseTag();

@@ -1,0 +1,18 @@
+{
+  "_tag": "zh-Hans",
+  "File Manager": "文件管理",
+  "Settings": "设置",
+  "Home Screen": "主屏幕",
+  "Font Manager": "字体管理",
+  "Dictionaries": "词典",
+  "Reading Stats": "阅读统计",
+  "Plugins": "插件",
+  "System Info": "系统信息",
+  "Diagnostics": "诊断",
+  "Colour mode: Automatic (as the system)": "颜色模式：自动（跟随系统）",
+  "Colour mode: Light": "颜色模式：浅色",
+  "Colour mode: Dark": "颜色模式：深色",
+  "Welcome to your reader": "欢迎使用你的阅读器",
+  "Fast start page designed for weak connections": "快速起始页，专为较弱的网络连接设计",
+  "Version {version}": "版本 {version}"
+}

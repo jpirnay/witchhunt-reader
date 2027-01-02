@@ -96,6 +96,10 @@ entry (for example `jszip.min.js`, `metadata-editor.js`, `txt-converter.js`, `mo
 `plugin-catalog.js`, `epub-fonts.js`, `font-converter.js`, and the FreeType/cpfont WASM helpers). Pages are
 not served under `/js/`. Any other path that WebDAV does not claim answers `404` with a plain-text body.
 
+`GET /js/texts.js` answers with the pages' texts in the language set on the reader, a script that sets
+`window.WEB_TEXTS` ([docs/i18n.md](i18n.md#the-web-interface)). It is empty for English and for a language the bundle
+has no texts for. Its `ETag` names the language as well, so that a browser asks again after the language was changed.
+
 Pages and scripts from the bundle carry `Cache-Control: no-cache` and the bundle's name as
 their `ETag`. A browser asks again before each use, sending `If-None-Match`, and gets a bodiless
 `304` while the same bundle is installed; after another one is installed, it gets the new file
