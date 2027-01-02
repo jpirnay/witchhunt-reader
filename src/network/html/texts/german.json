@@ -192,6 +192,7 @@
   "Shows the page within the chapter and its total; a ~ before the total means it is still an estimate.": "Zeigt die Seite im Kapitel und die Gesamtzahl; ein ~ vor der Gesamtzahl bedeutet, dass sie noch geschätzt ist.",
   "Shows the printed edition's page number in brackets, for books that include one.": "Zeigt die Seitenzahl der gedruckten Ausgabe in Klammern, bei Büchern, die eine enthalten.",
   "Shows how far through the whole book you are, in percent.": "Zeigt in Prozent, wie viel vom ganzen Buch gelesen ist.",
+  "Shows about how long the rest of the chapter or of the book will take at your pace.": "Zeigt, wie lange der Rest des Kapitels oder des Buchs beim bisherigen Lesetempo etwa dauert.",
   "Shows the book's title or the current chapter's title, or nothing.": "Zeigt den Titel des Buchs, den des aktuellen Kapitels oder nichts.",
   "Shows the battery symbol in the reader's status bar.": "Zeigt beim Lesen das Batteriesymbol in der Statusleiste.",
   "Shows the time in the reader's status bar; needs Use Clock turned on.": "Zeigt beim Lesen die Uhrzeit in der Statusleiste; dafür muss „Uhr anzeigen“ eingeschaltet sein.",

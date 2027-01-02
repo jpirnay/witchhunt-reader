@@ -192,6 +192,7 @@
   "Shows the page within the chapter and its total; a ~ before the total means it is still an estimate.": "章の中のページ番号と総ページ数を表示します。総数の前の~は、まだ推定値であることを示します。",
   "Shows the printed edition's page number in brackets, for books that include one.": "紙版のページ番号を含む本で、その番号をかっこ書きで表示します。",
   "Shows how far through the whole book you are, in percent.": "本全体のどこまで進んだかを%で表示します。",
+  "Shows about how long the rest of the chapter or of the book will take at your pace.": "今の読書ペースで、章または本の残りを読み終えるまでのおおよその時間を表示します。",
   "Shows the book's title or the current chapter's title, or nothing.": "本の書名、現在の章の題名、または何も表示しないから選べます。",
   "Shows the battery symbol in the reader's status bar.": "読書中のステータスバーに電池アイコンを表示します。",
   "Shows the time in the reader's status bar; needs Use Clock turned on.": "読書中のステータスバーに時刻を表示します。「時計を使う」をオンにする必要があります。",
