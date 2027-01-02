@@ -206,15 +206,21 @@ class SdCardFontSystem {
   /// as the book's font; Accents and All Text add its accent families beside whatever draws the body, a built-in font
   /// or a TrueType family, which then share the glyph store. Beside a .cpfont family, which has the font area to
   /// itself, the accent families are left out. An empty `cachePath` forgets them.
+  ///
+  /// Where the reader's font is a regional Noto CJK family, the other one of its region (cjkCounterpart()) draws what
+  /// the book asks for in the other style, as the built-in Serif and Noto Sans do for each other: Gothic signs and
+  /// letters in a Mincho novel. It takes the first accent place the book's own families leave, when it is installed
+  /// and the book's body is not in that style.
   void selectBookFamilies(const std::string& cachePath, uint8_t mode = 0, const char* readerFamily = "");
   /// The book's body family's name while it is the reader's font for the book, else "", for ensureLoaded() and
   /// resolveFontId(). A book family's name starts with "book:", which no family directory can, so it never shadows
   /// a family on the card.
   const char* bookFamilyName() const { return bookBody_.name.c_str(); }
-  /// The book's accent family `n`'s name (the most used first) while it is selected and not left out (see
-  /// limitBookAccents()), else "".
+  /// The book's accent family `n`'s name (the most used first, then the reader font's counterpart) while it is selected
+  /// and not left out (see limitBookAccents()), else "".
   const char* accentFamilyName(const uint8_t n) const {
-    return n < BookFonts::kMaxAccents && n < accentLimit_ ? bookAccents_[n].name.c_str() : "";
+    if (n >= BookFonts::kMaxAccents || n >= accentLimit_) return "";
+    return n == counterpartAt_ ? counterpart_.c_str() : bookAccents_[n].name.c_str();
   }
   /// The book's accent families loaded beside its body.
   uint8_t bookAccentsLoaded() const;
@@ -262,6 +268,9 @@ class SdCardFontSystem {
 
   // The region of a regional Noto CJK family ("NotoSans" or "NotoSerif" + JP/SC/TC/KR) and its stem; None otherwise.
   static ReaderCjkRegion familyRegion(const std::string& family, std::string& stem);
+  // The other of a region's two Noto CJK families ("NotoSansJP" for "NotoSerifJP"), and in `generic` the CSS family it
+  // stands for (CssFontFamily::kSerif, kSansSerif); "" for any other family.
+  static std::string cjkCounterpart(const std::string& family, uint32_t& generic);
   // Whether `family` is "NotoSans" or "NotoSerif" + the name of an Indic script.
   static bool isIndicFamily(const std::string& family);
   // Whether `family` is "NotoSansArabic" or "NotoNaskhArabic".
@@ -311,4 +320,8 @@ class SdCardFontSystem {
   bool bookBesideCpfont_ = false;                             // the reader's font was a .cpfont family then
   uint32_t bookSettingsKey_ = 0;                              // the mode and the reader's family, hashed
   uint8_t accentLimit_ = BookFonts::kMaxAccents;              // the accent families the book keeps
+  // The reader font's other style on the card (selectBookFamilies()), "" for none, and the accent place it has among
+  // the book's families, kMaxAccents for none.
+  std::string counterpart_;
+  uint8_t counterpartAt_ = BookFonts::kMaxAccents;
 };

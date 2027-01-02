@@ -4,6 +4,7 @@
 #include <BuildArena.h>
 #include <Epub/BookFonts.h>
 #include <Epub/LanguageTag.h>
+#include <Epub/css/CssStyle.h>
 #include <FlashArea.h>
 #include <FlashAreaRegion.h>
 #include <GfxRenderer.h>
@@ -306,13 +307,21 @@ void SdCardFontSystem::scanBookFamily(SdCardFontFamilyInfo& family, const std::s
 void SdCardFontSystem::selectBookFamilies(const std::string& cachePath, const uint8_t mode, const char* readerFamily) {
   const SdCardFontFamilyInfo* reader = findFamily(readerFamily);
   const bool besideCpfont = reader && !reader->ttf();
+  // The other style of the reader's font. A .cpfont family has none beside it, nor can be one.
+  uint32_t counterpartGeneric = 0;
+  std::string counterpart;
+  if (reader && !besideCpfont && mode >= CrossPointSettings::PUBLISHER_FONTS_ACCENTS) {
+    counterpart = cjkCounterpart(reader->name, counterpartGeneric);
+    const SdCardFontFamilyInfo* other = findFamily(counterpart.c_str());
+    if (!other || !other->ttf()) counterpart.clear();
+  }
   // The settings an accent limit holds under: the mode and the reader's family, whose glyph store the accents share.
   const char* family = readerFamily ? readerFamily : "";
   const uint32_t settingsKey = glyphstore::fnv1a(family, strlen(family), glyphstore::fnv1a(&mode, 1));
   // Kept across the book's later opens in the same mode; anything else is read again, since the book may have been
   // examined since.
   if ((!bookBody_.name.empty() || !bookAccents_[0].name.empty()) && cachePath == bookCachePath_ && mode == bookMode_ &&
-      besideCpfont == bookBesideCpfont_) {
+      besideCpfont == bookBesideCpfont_ && counterpart == counterpart_) {
     if (settingsKey != bookSettingsKey_) {
       bookSettingsKey_ = settingsKey;
       accentLimit_ = BookFonts::accentLimit(cachePath, settingsKey);  // another reader font: forgets the limit
@@ -322,6 +331,8 @@ void SdCardFontSystem::selectBookFamilies(const std::string& cachePath, const ui
   bookCachePath_ = cachePath;
   bookMode_ = mode;
   bookBesideCpfont_ = besideCpfont;
+  counterpart_ = std::move(counterpart);
+  counterpartAt_ = BookFonts::kMaxAccents;
   bookSettingsKey_ = settingsKey;
   accentLimit_ = cachePath.empty() ? BookFonts::kMaxAccents : BookFonts::accentLimit(cachePath, settingsKey);
   scanBookFamily(bookBody_, {}, {});
@@ -341,6 +352,20 @@ void SdCardFontSystem::selectBookFamilies(const std::string& cachePath, const ui
       continue;
     }
     scanBookFamily(bookAccents_[n], name, BookFonts::familyDir(cachePath, n));
+  }
+  // Not where the book's own font draws the body, nor where its body asks for that style: the reader's font stands for
+  // it then.
+  if (counterpart_.empty() || !bookBody_.name.empty() ||
+      (bookFonts_.body & CssFontFamily::kGenericMask) == counterpartGeneric) {
+    return;
+  }
+  for (uint8_t n = 0; n < BookFonts::kMaxAccents; ++n) {
+    if (bookFonts_.accents[n] != 0) continue;
+    bookFonts_.accents[n] = counterpartGeneric;
+    counterpartAt_ = n;
+    LOG_INF("SDFS", "%s draws the book's %s text", counterpart_.c_str(),
+            counterpartGeneric == CssFontFamily::kSansSerif ? "sans-serif" : "serif");
+    return;
   }
 }
 
@@ -712,6 +737,14 @@ SdCardFontSystem::ReaderCjkRegion SdCardFontSystem::familyRegion(const std::stri
   if (suffix == "TC") return ReaderCjkRegion::TraditionalChinese;
   if (suffix == "KR") return ReaderCjkRegion::Korean;
   return ReaderCjkRegion::None;
+}
+
+std::string SdCardFontSystem::cjkCounterpart(const std::string& family, uint32_t& generic) {
+  std::string stem;
+  if (familyRegion(family, stem) == ReaderCjkRegion::None) return {};
+  const bool serif = stem == "NotoSerif";
+  generic = serif ? CssFontFamily::kSansSerif : CssFontFamily::kSerif;
+  return (serif ? "NotoSans" : "NotoSerif") + family.substr(stem.size());
 }
 
 std::string SdCardFontSystem::backupFamilyBeside(const char* bodyFamily) const {
