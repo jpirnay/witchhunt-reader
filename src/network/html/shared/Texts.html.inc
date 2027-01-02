@@ -40,5 +40,9 @@
   // A page is called one in the reader's language when all its texts are marked (data-tl-page). Until then only the
   // translated elements are, so that a browser still offers to translate the English rest.
   if (TEXTS.lang && document.documentElement.hasAttribute('data-tl-page')) document.documentElement.lang = TEXTS.lang;
-  document.addEventListener('DOMContentLoaded', () => translateMarked(document));
+  document.addEventListener('DOMContentLoaded', () => {
+    translateMarked(document);
+    // "Settings - Witch Reader": the page's name, which the navigation bar has too, and the product's.
+    document.title = document.title.replace(/^.+(?= - )/, (name) => tl(name));
+  });
 </script>

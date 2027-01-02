@@ -13,6 +13,7 @@
 
 #include "Epub/BackupFont.h"
 #include "Epub/ParsedText.h"
+#include "Epub/TypographyProfile.h"
 #include "Epub/blocks/TextBlock.h"
 #include "GfxRenderer.h"
 
@@ -326,4 +327,161 @@ TEST(BackupFontSet, HoldsItsFontsInOrderAndNoFontThatIsNotLoaded) {
   ASSERT_EQ(2, set.count);
   EXPECT_EQ(7, set.fonts[0].fontId);
   EXPECT_EQ(8, set.fonts[1].fontId);
+}
+
+TEST_F(BackupFontFixture, NativeItalicFallsBackBeforeTheExternalFaceAndKeepsDecorations) {
+  renderer.compactFont = kBody;
+  for (const auto requested : {EpdFontFamily::ITALIC, EpdFontFamily::BOLD_ITALIC}) {
+    ParsedText text(false, false, style());
+    text.setBackupFont(backup.get());
+    text.addWord("AV臺ffi", requested, true);
+    std::vector<int> actual;
+    std::string joined;
+    text.layoutAndExtractLines(
+        renderer, kBody, 1000,
+        [&](std::unique_ptr<TextBlock> line, bool, bool) {
+          for (uint16_t i = 0; i < line->wordCount(); ++i) {
+            EXPECT_EQ(nullptr, line->wordFont(i));
+            actual.push_back(line->wordStyle(i));
+            joined += line->wordText(i);
+          }
+          return ParsedText::LineProcessResult::Accepted;
+        },
+        true);
+    const int decorated = requested | EpdFontFamily::UNDERLINE;
+    EXPECT_EQ((std::vector<int>{decorated, decorated & ~EpdFontFamily::ITALIC, decorated}), actual);
+    EXPECT_EQ("AV臺ffi", joined);
+  }
+}
+
+TEST_F(BackupFontFixture, UprightRunTakesTheBaseAndMarkTogether) {
+  renderer.compactFont = kBody;
+  const auto runs = backup->runsOf("Ae\u0301B", EpdFontFamily::ITALIC, 0);
+  ASSERT_EQ(3u, runs.size());
+  EXPECT_EQ(1u, runs[1].at);
+  EXPECT_EQ(4u, runs[2].at);
+  EXPECT_EQ(0, runs[1].slot);
+  EXPECT_EQ(kRegular, runs[1].style);
+}
+
+TEST_F(BackupFontFixture, BothFacesMissingKeepsTheOriginalBackupStyle) {
+  renderer.compactFont = kBody;
+  missing.body = {U'臺'};
+  const auto runs = backup->runsOf("臺", EpdFontFamily::BOLD_ITALIC, 0);
+  ASSERT_EQ(1u, runs.size());
+  EXPECT_EQ(kSlot, runs[0].slot);
+  EXPECT_EQ(EpdFontFamily::BOLD_ITALIC, runs[0].style);
+}
+
+TEST_F(BackupFontFixture, CoveredTextKeepsTheRequestedStyle) {
+  EXPECT_TRUE(backup->runsOf("臺A", EpdFontFamily::ITALIC, 0).empty());
+  renderer.compactFont = kBody;
+  EXPECT_TRUE(backup->runsOf("臺A", EpdFontFamily::BOLD, 0).empty());
+  EXPECT_TRUE(backup->runsOf("AVffi", EpdFontFamily::ITALIC, 0).empty());
+}
+
+TEST_F(BackupFontFixture, UprightRunsPreserveMixedLineBreaksAndPunctuation) {
+  const auto layout = [&](bool partial, int width) {
+    renderer.compactFont = partial ? kBody : -1;
+    ParsedText text(false, false, style());
+    text.setBackupFont(backup.get());
+    text.addWord("臺灣AV，漢字「ffi」閱讀。", EpdFontFamily::BOLD_ITALIC);
+    return lines(text, width);
+  };
+  for (int width : {40, 60, 80, 200}) {
+    const auto reference = layout(false, width);
+    EXPECT_FALSE(reference.empty());
+    EXPECT_EQ(reference, layout(true, width));
+  }
+}
+
+TEST_F(BackupFontFixture, UprightPrecedesChosenBackupAndMissingInBothKeepsItalic) {
+  renderer.compactFont = kBody;
+  missing.chosenHas = {' ', U'臺', U'漢'};
+  missing.body = {U'漢'};
+  useBackups({kChosen, kBackup});
+  const auto runs = backup->runsOf("臺漢A", EpdFontFamily::BOLD_ITALIC, 0);
+  ASSERT_EQ(3u, runs.size());
+  EXPECT_EQ(0, runs[0].slot);
+  EXPECT_EQ(EpdFontFamily::BOLD, runs[0].style);
+  EXPECT_EQ(BackupFont::slotOf(0), runs[1].slot);
+  EXPECT_EQ(EpdFontFamily::BOLD_ITALIC, runs[1].style);
+  EXPECT_EQ(0, runs[2].slot);
+  EXPECT_EQ(EpdFontFamily::BOLD_ITALIC, runs[2].style);
+}
+
+TEST_F(BackupFontFixture, CompactBackupUsesItsUprightFaceBeforeTheNextBackup) {
+  renderer.compactFont = kChosen;
+  missing.body = {U'臺', U'漢'};
+  missing.chosenHas = {' ', U'臺'};
+  useBackups({kChosen, kBackup});
+  for (const auto requested : {EpdFontFamily::ITALIC, EpdFontFamily::BOLD_ITALIC}) {
+    const auto runs = backup->runsOf("A臺漢B", requested, 0);
+    ASSERT_EQ(4u, runs.size());
+    EXPECT_EQ(BackupFont::slotOf(0), runs[1].slot);
+    EXPECT_EQ(requested & ~EpdFontFamily::ITALIC, runs[1].style);
+    EXPECT_EQ(BackupFont::slotOf(1), runs[2].slot);
+    EXPECT_EQ(requested, runs[2].style);
+    EXPECT_EQ(0, runs[3].slot);
+    EXPECT_EQ(requested, runs[3].style);
+  }
+}
+
+// A mark is taken for full-width punctuation by the advance of 一 in its own style, which an italic that leaves Han to
+// the upright face has not: the upright one's counts, or the marks of an italic passage keep their blank halves.
+TEST_F(BackupFontFixture, ItalicPunctuationSitsTheSameWhateverTheItalicLeavesToTheUprightFace) {
+  const std::string text = "「臺灣」，「漢字」。「閱讀」、臺";
+  enum class Italic { Full, LatinOnly, LatinAndMarks };
+  const auto positions = [&](const char* language, const int drawnBy, const Italic italic,
+                             const EpdFontFamily::Style requested, const CssTextAlign alignment, const uint16_t width) {
+    renderer.compactFont = italic == Italic::Full ? -1 : drawnBy;
+    renderer.compactKeepsMarks = italic == Italic::LatinAndMarks;
+    BlockStyle bs = style();
+    bs.alignment = alignment;
+    ParsedText paragraph(false, false, bs);
+    paragraph.setBackupFont(backup.get());
+    paragraph.setTypography(TypographyProfile::forLanguage(language));
+    paragraph.setFontSlot(kSlot, backup->at(0, TextScale()));
+    paragraph.addWord(text, requested);
+    std::vector<std::vector<int>> out;
+    paragraph.layoutAndExtractLines(
+        renderer, kBody, width,
+        [&out](std::unique_ptr<TextBlock> line, bool, bool) {
+          out.emplace_back();
+          for (uint16_t w = 0; w < line->wordCount(); ++w) out.back().push_back(line->wordXpos(w));
+          return ParsedText::LineProcessResult::Accepted;
+        },
+        /*includeLastLine=*/true);
+    return out;
+  };
+
+  for (const int drawnBy : {kBody, kBackup}) {
+    missing.body.clear();
+    if (drawnBy == kBackup) {
+      missing.body = {U'「', U'」', U'，', U'。', U'、', U'臺', U'灣', U'漢', U'字', U'閱', U'讀', U'一'};
+    }
+    const int advance = drawnBy == kBackup ? GfxRenderer::WIDE_GLYPH_W : GfxRenderer::GLYPH_W;
+    for (const char* language : {"zh-Hans", "ja", "zh-Hant"}) {
+      for (const auto requested : {EpdFontFamily::ITALIC, EpdFontFamily::BOLD_ITALIC}) {
+        SCOPED_TRACE(testing::Message() << language << " font " << drawnBy << " style " << static_cast<int>(requested));
+        // On one line the full italic's marks are tightened in Simplified Chinese and Japanese and not in Traditional
+        // Chinese, or the comparison below proves nothing.
+        const auto line = positions(language, drawnBy, Italic::Full, requested, CssTextAlign::Left, 2000);
+        ASSERT_EQ(1u, line.size());
+        ASSERT_EQ(16u, line[0].size());
+        if (std::string(language) == "zh-Hant") {
+          EXPECT_EQ(15 * advance, line[0].back());
+        } else {
+          EXPECT_LT(line[0].back(), 13 * advance);
+        }
+        for (const auto alignment : {CssTextAlign::Left, CssTextAlign::Justify}) {
+          for (const int width : {5 * advance + 3, 8 * advance + 1, 2000}) {
+            const auto full = positions(language, drawnBy, Italic::Full, requested, alignment, width);
+            EXPECT_EQ(full, positions(language, drawnBy, Italic::LatinAndMarks, requested, alignment, width)) << width;
+            EXPECT_EQ(full, positions(language, drawnBy, Italic::LatinOnly, requested, alignment, width)) << width;
+          }
+        }
+      }
+    }
+  }
 }

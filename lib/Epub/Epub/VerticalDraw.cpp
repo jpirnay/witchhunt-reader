@@ -12,9 +12,8 @@ namespace {
 int scaled(const int raw, const TextScale scale) { return scale.isOne() ? raw : scale.apply(raw); }
 
 // The advance of 一 unscaled; 0 in a font that has none.
-int rawEm(const GfxRenderer& renderer, const int fontId, const EpdFontFamily::Style style) {
-  if (!renderer.hasGlyph(fontId, kColumnEmCodepoint, style)) return 0;
-  return renderer.getTextAdvanceX(fontId, kColumnEmUtf8, style);
+int rawEm(const GfxRenderer& renderer, const int fontId, EpdFontFamily::Style style) {
+  return emGlyphStyle(renderer, fontId, style) ? renderer.getTextAdvanceX(fontId, kColumnEmUtf8, style) : 0;
 }
 
 // How far a piece runs down the column, unscaled.
@@ -118,6 +117,14 @@ bool columnInk(const GfxRenderer& renderer, const int fontId, const uint32_t cp,
   inkStart = (em * 88 + 50) / 100 - ink.top + shift.dy;
   inkSize = ink.height;
   cell = em;
+  return true;
+}
+
+bool emGlyphStyle(const GfxRenderer& renderer, const int fontId, EpdFontFamily::Style& style) {
+  if (renderer.hasGlyph(fontId, kColumnEmCodepoint, style)) return true;
+  const auto upright = static_cast<EpdFontFamily::Style>(style & ~EpdFontFamily::ITALIC);
+  if (upright == style || !renderer.hasGlyph(fontId, kColumnEmCodepoint, upright)) return false;
+  style = upright;
   return true;
 }
 

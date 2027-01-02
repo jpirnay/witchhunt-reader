@@ -115,7 +115,7 @@ def main():
         check(g[0] != a[0] and g[1] != a[1], "an edited translation changes PAGES_ID and DIGEST")
         with gzip.open(os.path.join(p, ".pio", "web-cache", "texts-de.js.gz"), "rt", encoding="utf-8") as f:
             shipped = f.read()
-        check("Einstellungen" in shipped and "File Manager" not in shipped, "a text without a translation does not ship")
+        check('"Settings":"Einstellungen"' in shipped and '"File Manager":' not in shipped, "a text without a translation does not ship")
         edit(german, lambda s: s.replace('"File Manager": ""', '"File Manager": "Dateiverwaltung"', 1))
 
         # A changed WEB_API_VERSION changes PAGES_ID, not the bytes.

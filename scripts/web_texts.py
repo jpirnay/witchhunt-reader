@@ -27,10 +27,13 @@ TRANSLATIONS_DIR = os.path.join("lib", "I18n", "translations")  # the reader's o
 
 # The setup page is in the app image and English only, jszip is a library, and Texts.html.inc defines what is looked for.
 NOT_SCANNED = {"WebSetupPage.html", "jszip.min.js", "Texts.html.inc"}
+# A table of texts is plain data: every value in it is a text. A page passes them to tl() by the table's name.
+TABLES = {"SettingsHelp.js.inc": "SETTINGS_HELP"}
 TEXT_ATTRIBUTES = ("title", "placeholder", "aria-label", "alt")  # as translateMarked() in Texts.html.inc
 PLURAL_CATEGORIES = ("zero", "one", "two", "few", "many", "other")
 VOID_TAGS = {"area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
+LINE_COMMENT_RE = re.compile(r"(?m)^[ \t]*//.*$")
 INCLUDE_RE = re.compile(r'<!--\s*#include\s+file="([^"]+)"\s*-->')
 LITERAL_RE = re.compile(r"""'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\$]|\\.|\$(?!\{))*`""", re.S)
 CALL_RE = re.compile(r"(?<![\w.$])(tln?)\(")
@@ -72,17 +75,39 @@ class Collector:
     def scan_file(self, path: str, name: str) -> None:
         with open(path, encoding="utf-8") as f:
             source = f.read()
+        if name in TABLES:
+            self.scan_table(source, name)
+            return
         if ".html" in name:
             MarkedParser(self, name).run(source)
         self.scan_script(source, name)
 
+    def scan_table(self, source: str, name: str) -> None:
+        """`const TABLE = {...};`, written as JSON."""
+
+        def walk(entries):
+            for key, value in entries.items():
+                if isinstance(value, dict):
+                    walk(value)
+                else:
+                    self.add(value, f"{name}:{key}")
+
+        source = LINE_COMMENT_RE.sub("", source).strip()
+        try:
+            walk(json.loads(source.removeprefix(f"const {TABLES[name]} =").removesuffix(";")))
+        except ValueError as e:
+            self.faults.append(f"{name}: the table has to be JSON, so that its texts can be found: {e}")
+
     def scan_script(self, source: str, name: str) -> None:
         # Comments may name tl(). Only those that begin a line: "//" and "/*" stand in strings too.
-        source = re.sub(r"(?m)^[ \t]*//.*$", "", source)
+        source = LINE_COMMENT_RE.sub("", source)
         source = re.sub(r"(?m)^[ \t]*/\*[\s\S]*?\*/", lambda m: "\n" * m.group(0).count("\n"), source)
         for call in CALL_RE.finditer(source):
             where = f"{name}:{source.count(chr(10), 0, call.start()) + 1}"
             pos = call.end()
+            argument = source[pos : after_argument(source, pos)]
+            if call.group(1) == "tl" and any(re.search(rf"\b{table}\b", argument) for table in TABLES.values()):
+                continue  # scan_table() has its texts
             if call.group(1) == "tln":
                 pos = after_argument(source, pos)
             english, pos = read_literal(source, pos)
@@ -221,8 +246,9 @@ def collect(root: str = ROOT) -> Collector:
 class UnmarkedParser(HTMLParser):
     """Texts without a mark on a page that says all of its texts have one (data-tl-page)."""
 
-    def __init__(self):
+    def __init__(self, known):
         super().__init__(convert_charrefs=True)
+        self.known = known  # the texts that are looked up
         self.stack = []  # (tag, whether its text needs no mark)
         self.found = []
         self.whole_page = False
@@ -242,6 +268,9 @@ class UnmarkedParser(HTMLParser):
             pass
 
     def handle_data(self, data):
+        # Texts.html.inc looks up the page's name in a title, "Settings - %%CROSSPOINT%%".
+        if self.stack and self.stack[-1][0] == "title" and data.split(" - ")[0].strip() in self.known:
+            return
         if not (self.stack and self.stack[-1][1]) and has_words(data):
             self.found.append(" ".join(data.split()))
 
@@ -261,7 +290,7 @@ def unmarked_texts(path: str, collector: Collector) -> None:
         source, count = INCLUDE_RE.subn(include, source)
         if not count:
             break
-    parser = UnmarkedParser()
+    parser = UnmarkedParser(collector.texts)
     parser.feed(source)
     parser.close()
     if parser.whole_page:
