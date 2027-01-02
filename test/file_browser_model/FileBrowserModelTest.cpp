@@ -1079,6 +1079,27 @@ TEST_F(FileBrowserModelTest, ASearchInAFolderFindsBooksByTitleInTheFoldersOrder)
 }
 
 // All files and the pickers list files, not books.
+// A folder is opened as its path is written in a book's record or a download setting, which need not be the card's own
+// spelling. The index has that one.
+TEST_F(FileBrowserModelTest, ASearchByTitleTakesAFolderInAnyCase) {
+  Says says;
+  says["pg1342.epub"] = "Pride and Prejudice";
+  file("Shelf/pg1342.epub");
+  file("Shelf/pg11.epub");
+  buildIndex(says);
+  fs::rename(root + "/Shelf", root + "/shelf");
+  fs::create_directory_symlink(root + "/shelf", root + "/Shelf");  // the card has one folder under both names
+
+  FileBrowserModel model;
+  model.setPath(root + "/shelf");
+  model.load();
+  model.setFilter("prejudice");
+  EXPECT_EQ(rowsOf(model), std::vector<std::string>{"pg1342.epub"});
+
+  ASSERT_FALSE(model.searchEverywhere("prejudice"));
+  EXPECT_EQ(rowsOf(model), std::vector<std::string>{"pg1342.epub"});
+}
+
 TEST_F(FileBrowserModelTest, OnlyTheLibrarySearchesByTitle) {
   file("one.epub");
   buildIndex({{"one.epub", "Match"}});

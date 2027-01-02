@@ -68,9 +68,10 @@ std::string withSlash(std::string folder) {
   return folder;
 }
 
-// `folder` ends with its slash.
+// `folder` ends with its slash. In any case, as the card takes it: a download folder typed as "/books" is the card's
+// "/Books", and the index has the card's spelling.
 bool isBelow(const std::string& path, const std::string& folder) {
-  return path.size() > folder.size() && path.compare(0, folder.size(), folder) == 0;
+  return path.size() > folder.size() && ProtectedPaths::startsWithIgnoreCase(path, folder);
 }
 
 // What a book found in the index is shown as: "Pride and Prejudice · Jane Austen".
