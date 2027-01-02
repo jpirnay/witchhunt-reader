@@ -659,6 +659,11 @@ class ParsedText {
   // other gaps than it is set with: counted unscaled, they set an enlarged heading past the margin and broke small
   // text early.
   int naturalGapBefore(const GfxRenderer& renderer, int fontId, size_t j) const;
+  // The token whose end meets words[j] (j > 0), which may be the one about to be added: words[j - 1], but where that is
+  // a superscript or subscript and words[j] is not, the text it stands on. So 字¹字 breaks and is spaced as 字字, A¹字
+  // as A字. A mark that stands on nothing, before its note or after a space, is text of its own. `rightShifted`:
+  // words[j] is a superscript or subscript.
+  size_t leftOfSeam(size_t j, bool rightShifted) const;
   // The CJK-Latin gap before words[j] (j > 0) in pixels, already scaled to the CJK side: callers must not
   // multiply it by wordScale. 0 unless the profile sets it and the boundary is a breakable CJK gap between
   // Han or kana and a Latin letter or digit.
@@ -867,7 +872,9 @@ class ParsedText {
   // line's TextBlock is made. Reworked here for bidi, CJK and shaped lines: the token is U+FFFC with a flag in its
   // boundary and a side table, not an encoded string. yields: an ornament, narrowed when it opens or ends a paragraph
   // that would otherwise just miss fitting on one line (yieldEdgeObjects); LineObject::width tells by how much.
-  void addInlineObject(uint16_t id, uint16_t width, bool attachToPrevious, uint32_t visibleOffset, bool yields = false);
+  // shifted: it is raised or lowered as a <sup> or <sub> is, and no line ends between it and the text it stands on.
+  void addInlineObject(uint16_t id, uint16_t width, bool attachToPrevious, uint32_t visibleOffset, bool yields = false,
+                       bool shifted = false);
   // The objects of the line most recently handed to the before-line hook and to processLine, valid until the next line
   // is laid out; empty for a line without any.
   std::span<const LineObject> lineObjects() const {

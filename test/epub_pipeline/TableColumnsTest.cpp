@@ -373,6 +373,21 @@ TEST(TableColumnReaderTest, CountsTheGapsBesideDigitsInALine) {
   EXPECT_EQ(widthOf(date) + 3 * kCjkLatinGap, cell("12" + month + "<br/>" + date, true).line);
 }
 
+// As the layout sets it (CjkNoteMarks): on the line of the character it stands on, with no gap beside it in CJK text.
+TEST(TableColumnReaderTest, KeepsANoteMarkWithItsCharacter) {
+  const std::string year = "\xE5\xB9\xB4";
+  const auto cell = [](const std::string& what) {
+    return read("<table><tr><td>" + what + "</td></tr></table>", 512, 1000, 0, /*cjkLatinGap=*/true).needs.of[0];
+  };
+  const auto marked = cell(year + "<sup>1</sup>" + year);
+  EXPECT_EQ(widthOf(year + "1"), marked.word);
+  EXPECT_EQ(widthOf(year + "1" + year), marked.line);
+  EXPECT_EQ(widthOf("A1" + year + year) + kCjkLatinGap, cell("A<sub>1</sub>" + year + year).line);
+  // One that stands on nothing is text of its own.
+  EXPECT_EQ(widthOf("1" + year) + kCjkLatinGap, cell("<sup>1</sup>" + year).line);
+  EXPECT_EQ(widthOf(year + "1" + year) + kSpace + kCjkLatinGap, cell(year + " <sup>1</sup>" + year).line);
+}
+
 TEST(TableColumnReaderTest, MeasuresEachLetterInTheWeightItIsSetIn) {
   // Bold that ends with the word, as a Markdown table's header has it: the word is still open when its tag closes.
   const auto word = [](const std::string& cell) {
