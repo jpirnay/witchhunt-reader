@@ -7,6 +7,8 @@
   // the language's file in src/network/html/texts. It is empty for English and for a language without such a
   // file, and a text missing from it stays as the page has it, in English.
   const TEXTS = window.WEB_TEXTS || { lang: '', texts: {} };
+  // For dates and numbers: the page's language, and the browser's own where the page is in English.
+  const LOCALE = TEXTS.lang || undefined;
   function fillText(text, values) {
     return text.replace(/\{(\w+)\}/g, (hole, name) => (values && name in values ? values[name] : hole));
   }

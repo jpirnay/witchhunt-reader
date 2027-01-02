@@ -103,13 +103,13 @@ def main():
         check(build(p, "2.40-dev+one") == a, "CRLF line endings in a bundled file: identical")
 
         # A changed page changes the identity.
-        edit(page, lambda s: s.replace("</body>", "<!-- x --><p>changed</p></body>", 1))
+        edit(page, lambda s: s.replace("</body>", "<!-- x --><p>2</p></body>", 1))
         c = build(p, "2.40-dev+one")
         check(c[0] != a[0] and c[1] != a[1], "an edited page changes PAGES_ID and DIGEST")
 
         # So does a changed translation. An emptied one leaves the file, and the page shows English.
         german = os.path.join(p, "src", "network", "html", "texts", "german.json")
-        edit(page, lambda s: s.replace("<p>changed</p>", "", 1).replace("<!-- x -->", "", 1))
+        edit(page, lambda s: s.replace("<p>2</p>", "", 1).replace("<!-- x -->", "", 1))
         edit(german, lambda s: s.replace('"Dateiverwaltung"', '""', 1))
         g = build(p, "2.40-dev+one")
         check(g[0] != a[0] and g[1] != a[1], "an edited translation changes PAGES_ID and DIGEST")

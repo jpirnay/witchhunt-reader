@@ -158,7 +158,11 @@ async function openSettings(table, search = '') {
 // The words under `root` that did not come from a translation: its texts, and the attributes a reader sees or hears.
 function untranslated(root) {
   const words = [];
-  const say = (text) => { if (/[A-Za-z]{2}/.test(text) && !/^\s*\[[\s\S]*\]\s*$/.test(text)) words.push(text.trim()); };
+  const say = (text) => {
+    let rest = text;
+    for (let before = ''; before !== rest;) rest = (before = rest).replace(/\[[^[\]]*\]/g, '');
+    if (/[A-Za-z]{2}/.test(rest.replace(/\b(KB|MB|GB|MHz|ms|px)\b/g, ''))) words.push(text.trim());
+  };
   (function walk(node) {
     if (node.nodeType === 3) say(node.data);
     if (node.nodeType !== 1 || /^(SCRIPT|STYLE)$/.test(node.tagName) || node.getAttribute('translate') === 'no') return;
@@ -203,13 +207,61 @@ function untranslated(root) {
   same((await found('?q=nach.')).join(), 'gestLongTapText', 'settings: and a search in German finds a German explanation');
 }
 
+// --- System Info, translated as a whole too ---------------------------------------------------------------------------
+
+// `name` with `table` as its texts. `answers` maps an address to what the reader says, or to an HTTP status.
+async function openPage(name, url, table, answers) {
+  const html = resolve(fs.readFileSync(path.join(HTML_DIR, name), 'utf8'), HTML_DIR).replaceAll('%%CROSSPOINT%%', '9');
+  const script = table ? 'window.WEB_TEXTS=' + JSON.stringify(table) : '';
+  const said = [];
+  const { window } = new JSDOM(html.replace(TEXTS_JS, () => `<script>${script}</script>`), {
+    url, runScripts: 'dangerously', virtualConsole: new VirtualConsole(),
+    beforeParse(w) {
+      w.fetch = (address) => {
+        const answer = answers[address];
+        return Promise.resolve(typeof answer === 'number'
+          ? { ok: false, status: answer, statusText: '', json: () => Promise.resolve({}) }
+          : { ok: true, status: 200, json: () => Promise.resolve(answer) });
+      };
+      w.confirm = (text) => { said.push(text); return true; };
+      w.alert = (text) => said.push(text);
+      // The chart finds the bar under the pointer by the chart's place on the page.
+      w.Element.prototype.getBoundingClientRect = () => ({ left: 0, width: 300 });
+    }
+  });
+  await settled();
+  return { window, document: window.document, said };
+}
+// Every text in brackets, with Japanese dates: those have no Latin letters, so that any left is a forgotten text.
+const bracketed = { lang: 'ja', texts: collected };
+
+const STATUS = { version: '1', deviceType: '2', displayWidth: 792, displayHeight: 528, chipVersion: '3', chipLock: '4', cpuMHz: 160, mode: '5', ip: '6', macAddress: '7',
+  freeHeap: 123456, minFreeHeap: 98304, maxAllocHeap: 61440, appPartitionSize: 6553600, flashTotal: 16777216, batteryPercent: 87, charging: true, uptime: 3723,
+  sdTotal: 32e9, sdUsed: 15e8 };
+for (const [what, fast, full] of [['with its answers', STATUS, STATUS], ['with nothing known', {}, {}], ['when the reader refuses', 500, 500]]) {
+  const { document } = await openPage('HomePage.html', 'http://reader/systeminfo', bracketed, { '/api/status/fast': fast, '/api/status?phase=full': full });
+  same(untranslated(document.body).join('|'), '', `system info ${what}: every word asks for its translation`);
+  document.getElementById('load-sd-button').click();
+  await settled();
+  same(untranslated(document.body).join('|'), '', `system info ${what}: and after the card was asked`);
+  same(document.title, '[System Info] - 9', `system info ${what}: the title too`);
+}
+{
+  const values = async (table) => {
+    const { document } = await openPage('HomePage.html', 'http://reader/systeminfo', table, { '/api/status/fast': STATUS });
+    return ['uptime', 'battery', 'heap-combined', 'sd-space'].map((id) => document.getElementById(id).textContent).join('|');
+  };
+  same(await values(null), '1h 02m 03s|87% (Charging)|120.56 / 96 / 60 KB|Not loaded', 'system info: values in English');
+  same(await values({ lang: 'de', texts: {} }), '1h 02m 03s|87% (Charging)|120,56 / 96 / 60 KB|Not loaded', 'system info: numbers in the page\'s language');
+}
+
 // --- a page whose own texts are still English ------------------------------------------------------------------------
 
 {
-  const stats = resolve(fs.readFileSync(path.join(HTML_DIR, 'StatsPage.html'), 'utf8'), HTML_DIR);
-  const { document } = load(stats, pseudo.stdout, 'http://reader/stats');
+  const page = resolve(fs.readFileSync(path.join(HTML_DIR, 'DiagnosticsPage.html'), 'utf8'), HTML_DIR);
+  const { document } = load(page, pseudo.stdout, 'http://reader/diagnostics');
   const active = document.querySelector('.nav-links a.active');
-  same(active && active.textContent, '[Reading Stats]', 'bar: the page being shown is highlighted, in the language');
+  same(active && active.textContent, '[Diagnostics]', 'bar: the page being shown is highlighted, in the language');
   same(active && active.lang, 'en-XA', 'bar: each translated text names its language');
   same(document.querySelector('.theme-toggle').title, '[Colour mode: Automatic (as the system)]', 'header: the colour mode');
   same(document.documentElement.lang, 'en', 'a page with English texts of its own stays an English one');
