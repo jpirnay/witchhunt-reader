@@ -1,9 +1,11 @@
 /* The shared navigation bar (shared/NavLinks.html.inc) inside the page header
-   (shared/PageHeader.html.inc). Needs shared/Theme.css.inc. On a narrow screen the links stay on
-   one line and scroll sideways rather than stacking into rows. */
+   (shared/PageHeader.html.inc). Needs shared/Theme.css.inc. Links that do not fit beside the name,
+   as German and Russian ones do not, go on in a second row; on a narrow screen they stay on one
+   line and scroll sideways. */
 .nav-links {
   display: flex;
   flex: 1;
+  flex-wrap: wrap;
   min-width: 0;
   gap: 2px;
   overflow-x: auto;
@@ -26,5 +28,5 @@
   .app-header-inner { flex-wrap: wrap; gap: 0; padding-top: 10px; }
   /* The name and the colour mode switch on the first line, the links below. */
   .brand { flex: 1; }
-  .nav-links { order: 3; flex-basis: 100%; margin: 0 -16px; padding: 6px 16px 8px; }
+  .nav-links { order: 3; flex-basis: 100%; flex-wrap: nowrap; margin: 0 -16px; padding: 6px 16px 8px; }
 }
