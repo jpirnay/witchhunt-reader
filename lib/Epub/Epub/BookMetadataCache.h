@@ -261,6 +261,8 @@ class BookMetadataCache {
   // window; -1 when there is none or every size is 0. Read mode only.
   int largestSpineIndex();
   TocEntry getTocEntry(int index);
+  // The levels of the entries [first, first + count), one byte each, in one pass through a window. Read mode only.
+  bool readTocLevels(int first, int count, uint8_t* levels);
   // The TOC entry a spine item belongs to: the first of its own, or, without one, the last of the item before it that
   // has any. -1 when there is none before it either. A record names the first in both cases (SpineEntry::tocIndex).
   // Read mode only.

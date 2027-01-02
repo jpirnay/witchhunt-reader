@@ -223,11 +223,15 @@ Accessible by pressing **Confirm** while inside a book and selecting **Select Ch
 
 The list opens on the chapter you are reading. Sections are indented under their chapter, and a long title wraps onto a second line, keeping its indent; only a title too long for two lines ends in "…".
 
-1. In an EPUB, TXT or Markdown book, move through the list as **[Moving Through Lists](getting-started.md#moving-through-lists)** describes: **Up / Down** step one entry, hold **Left / Right** to page. XTC books still step with **Up / Down** and page with a short **Left / Right**.
-2. Press **Confirm** to jump to that chapter or section.
+Where a book's contents have parts with chapters under them, or chapters with sections, and do not fit on one screen, the list opens folded: you see the headings, and only the part you are reading is open. A heading ends in **+** when it can be opened and in **–** when it is open. **Right** (**Expand**) opens the heading you are on and closes the one that was open before; **Left** (**Collapse**) closes it again, also from any entry inside it. On a touch screen, tap the **+** or **–**, or the **Collapse** and **Expand** boxes. A list that fits on one screen, or has no parts, is shown whole.
+
+1. In an EPUB, TXT or Markdown book, move through the list as **[Moving Through Lists](getting-started.md#moving-through-lists)** describes: **Up / Down** step one entry, hold **Left / Right** to page (also in a folded list). XTC books still step with **Up / Down** and page with a short **Left / Right**.
+2. Press **Confirm** to jump to that chapter or section. A heading can be chosen too, open or not.
 3. *Alternatively, press **Back** to cancel and return to your current page.*
 
-<img src="../images/reader/toc.png" width="240" height="360" alt="The Select Chapter screen on an Xteink X3 for Pride and Prejudice: long chapter titles wrapped onto two lines, the current chapter highlighted, a scrollbar on the right, and Up, Down and Back/Select/Up/Down button hints.">
+| A contents without parts | A contents with parts, folded |
+| :---: | :---: |
+| <img src="../images/reader/toc.png" width="240" height="360" alt="The Select Chapter screen on an Xteink X3 for Pride and Prejudice: long chapter titles wrapped onto two lines, the current chapter highlighted, a scrollbar on the right, and Up, Down and Back/Select/Up/Down button hints."> | <img src="../images/reader/toc-folded.png" width="240" height="360" alt="The Select Chapter screen on an Xteink X3 for War and Peace: Book One is folded and ends in a plus, Book Two is open and ends in a dash with its chapters indented below it, Chapter V is highlighted, and the key hints read Back, Select and Collapse."> |
 
 ---
 

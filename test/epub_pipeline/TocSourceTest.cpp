@@ -41,6 +41,7 @@ struct BookShape {
   std::vector<Link> ncxPageList;
   bool hasNav = true;  // false: an EPUB 2 book
   std::string navType = "toc";
+  std::string navItems;  // the nav's <li>s as written, in the place of `nav`
   std::string navPageListType = "page-list";
 };
 
@@ -99,7 +100,7 @@ class TocSource : public testing::Test {
     }
     std::string navBody = "<nav epub:type=\"" + shape.navType + "\"><ol>\n";
     for (const Link& l : shape.nav) navBody += "<li><a href=\"" + l.href + "\">" + l.title + "</a></li>\n";
-    navBody += "</ol></nav>\n";
+    navBody += shape.navItems + "</ol></nav>\n";
     if (!shape.navPageList.empty()) {
       navBody += "<nav epub:type=\"" + shape.navPageListType + "\"><ol>\n";
       for (const Link& l : shape.navPageList) navBody += "<li><a href=\"" + l.href + "\">" + l.title + "</a></li>\n";
@@ -151,6 +152,11 @@ class TocSource : public testing::Test {
   static std::vector<std::string> titles(Epub& epub) {
     std::vector<std::string> out;
     for (int i = 0; i < epub.getTocItemsCount(); ++i) out.push_back(epub.getTocItem(i).title);
+    return out;
+  }
+  static std::vector<int> levels(const Epub& epub) {
+    std::vector<int> out;
+    for (int i = 0; i < epub.getTocItemsCount(); ++i) out.push_back(epub.getTocItem(i).level);
     return out;
   }
   static std::vector<int> spineIndices(const Epub& epub) {
@@ -390,6 +396,81 @@ TEST_F(TocSource, TheNavsPageListIsNotReplacedByTheNcxs) {
   const auto page = epub->findPrintedPageByLabel(12);
   ASSERT_TRUE(page.has_value());
   EXPECT_EQ(page->href, "OEBPS/text/c5.xhtml");
+}
+
+// --- Headings without a link --------------------------------------------------------------------
+//
+// An <li> may name its branch in a <span>. Such a heading was left out, and its chapters looked like those of whatever
+// entry came before it.
+
+TEST_F(TocSource, AHeadingWithoutALinkLeadsToItsFirstChapter) {
+  BookShape shape;
+  shape.spine = chapters(5);
+  shape.navItems =
+      "<li><a href=\"text/c0.xhtml\">Preface</a></li>"
+      "<li><span>Part One</span><ol><li><a href=\"text/c1.xhtml\">One</a></li>"
+      "<li><a href=\"text/c2.xhtml\">Two</a></li></ol></li>"
+      "<li><span>Part Two</span><ol><li><span>Book One</span><ol><li><a "
+      "href=\"text/c3.xhtml#x\">Three</a></li></ol></li>"
+      "<li><a href=\"text/c4.xhtml\">Four</a></li></ol></li>";
+  writeBook(shape);
+
+  const auto epub = open();
+  EXPECT_EQ(titles(*epub),
+            (std::vector<std::string>{"Preface", "Part One", "One", "Two", "Part Two", "Book One", "Three", "Four"}));
+  EXPECT_EQ(levels(*epub), (std::vector<int>{1, 1, 2, 2, 1, 2, 3, 2}));
+  EXPECT_EQ(spineIndices(*epub), (std::vector<int>{0, 1, 1, 2, 3, 3, 3, 4}));
+  EXPECT_EQ(epub->getTocItem(4).anchor, "x") << "a heading leads to the same place as the link";
+}
+
+// What the chapter list folds by: the same levels, read apart from the entries, in any part of the contents.
+TEST_F(TocSource, LevelsAreReadWithoutTheEntries) {
+  BookShape shape;
+  shape.spine = chapters(3);
+  std::vector<int> expected;
+  for (int part = 0; part < 60; ++part) {
+    const std::string n = std::to_string(part);
+    shape.navItems += "<li><a href=\"text/c0.xhtml#p" + n + "\">Part " + n + std::string(part, 'x') + "</a><ol>";
+    expected.push_back(1);
+    for (int i = 0; i < part % 4 + 1; ++i) {
+      shape.navItems += "<li><a href=\"text/c" + std::to_string(i % 3) + ".xhtml#a" + n + "\">Chapter</a></li>";
+      expected.push_back(2);
+    }
+    shape.navItems += "</ol></li>";
+  }
+  writeBook(shape);
+
+  const auto epub = open();
+  const int count = epub->getTocItemsCount();
+  ASSERT_EQ(count, static_cast<int>(expected.size()));
+  ASSERT_EQ(levels(*epub), expected);
+  for (const int first : {0, 1, 17, count - 1}) {
+    std::vector<uint8_t> read(count - first);
+    ASSERT_TRUE(epub->readTocLevels(first, count - first, read.data()));
+    EXPECT_EQ(std::vector<int>(read.begin(), read.end()), std::vector<int>(expected.begin() + first, expected.end()));
+  }
+  uint8_t level = 0;
+  EXPECT_FALSE(epub->readTocLevels(count, 1, &level));
+  EXPECT_FALSE(epub->readTocLevels(-1, 1, &level));
+}
+
+TEST_F(TocSource, ASpanThatHeadsNoBranchIsNoEntry) {
+  BookShape shape;
+  shape.spine = chapters(4);
+  shape.navItems =
+      "<li><span>1</span><a href=\"text/c0.xhtml\">Numbered</a></li>"
+      "<li><span><a href=\"text/c1.xhtml\">Wrapped</a></span></li>"
+      "<li><a href=\"text/c2.xhtml\">Linked</a><span>p. 7</span><ol><li><a href=\"text/c3.xhtml\">Child</a></li></ol>"
+      "<span>after</span><ol><li><a href=\"text/c3.xhtml#b\">Second list</a></li></ol></li>"
+      "<li><span>A leaf</span></li>"
+      "<li><span>No links</span><ol><li><span>Empty</span></li></ol></li>"
+      "<li><span> \n </span><ol><li><a href=\"text/c3.xhtml#c\">Nameless branch</a></li></ol></li>";
+  writeBook(shape);
+
+  const auto epub = open();
+  EXPECT_EQ(titles(*epub),
+            (std::vector<std::string>{"Numbered", "Wrapped", "Linked", "Child", "Second list", "Nameless branch"}));
+  EXPECT_EQ(levels(*epub), (std::vector<int>{1, 1, 1, 2, 2, 2}));
 }
 
 // --- Nav links relative to another folder -------------------------------------------------------

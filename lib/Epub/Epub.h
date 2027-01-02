@@ -511,6 +511,9 @@ class Epub {
   BookMetadataCache::SpineEntry getSpineItem(int spineIndex) const;
   BookMetadataCache::TocEntry getTocItem(int tocIndex) const;
   int getSpineItemsCount() const;
+  // The nesting levels of the entries [first, first + count), one byte each: getTocItem()'s, without their texts and in
+  // one pass over the card. False when it did not give them.
+  bool readTocLevels(int first, int count, uint8_t* levels) const;
   int getTocItemsCount() const;
   int getSpineIndexForTocIndex(int tocIndex) const;
   int getTocIndexForSpineIndex(int spineIndex) const;

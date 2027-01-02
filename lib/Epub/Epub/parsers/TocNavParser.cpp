@@ -107,6 +107,10 @@ void TocNavParser::startElement(void* userData, const char* name, const char** a
   }
 
   if (strcmp(name, "ol") == 0) {
+    if (self->state == IN_LI && self->currentHeading.find_first_not_of(" \t\r\n") != std::string::npos) {
+      self->waitingHeadings.push_back({self->currentHeading, self->olDepth});
+    }
+    self->currentHeading.clear();
     self->olDepth++;
     self->state = IN_OL;
     return;
@@ -116,11 +120,21 @@ void TocNavParser::startElement(void* userData, const char* name, const char** a
     self->state = IN_LI;
     self->currentLabel.clear();
     self->currentHref.clear();
+    self->currentHeading.clear();
+    self->itemNamed = false;
     return;
   }
 
-  if (self->state == IN_LI && strcmp(name, "a") == 0) {
+  if (self->state == IN_LI && !self->itemNamed && strcmp(name, "span") == 0) {
+    self->state = IN_HEADING;
+    return;
+  }
+
+  // A link inside the <span> is the item's link all the same.
+  if ((self->state == IN_LI || self->state == IN_HEADING) && strcmp(name, "a") == 0) {
     self->state = IN_ANCHOR;
+    self->itemNamed = true;
+    self->currentHeading.clear();  // a <span> beside a link is a part of its name at most, such as its number
     // Get href attribute
     for (int i = 0; atts[i]; i += 2) {
       if (strcmp(atts[i], "href") == 0) {
@@ -132,12 +146,19 @@ void TocNavParser::startElement(void* userData, const char* name, const char** a
   }
 }
 
+void TocNavParser::writeWaitingHeadings(const std::string& href, const std::string& anchor) {
+  for (const Heading& heading : waitingHeadings) cache->createTocEntry(heading.title, href, anchor, heading.level);
+  waitingHeadings.clear();
+}
+
 void TocNavParser::characterData(void* userData, const char* s, const int len) {
   auto* self = static_cast<TocNavParser*>(userData);
 
   // Collect text inside the anchor of either nav (TOC or page-list).
   if (self->state == IN_ANCHOR) {
     self->currentLabel.append(s, len);
+  } else if (self->state == IN_HEADING) {
+    self->currentHeading.append(s, len);
   } else if (self->state == IN_PL_ANCHOR) {
     self->currentPageLabel.append(s, len);
   }
@@ -190,6 +211,7 @@ void TocNavParser::endElement(void* userData, const char* name) {
       FsHelpers::bookPlaceOf(self->baseContentPath, self->currentHref, href, anchor, scratch);
 
       if (self->cache) {
+        self->writeWaitingHeadings(href, anchor);
         // olDepth gives us the nesting level (1-based from the outer ol)
         self->cache->createTocEntry(self->currentLabel, href, anchor, self->olDepth);
       }
@@ -197,6 +219,11 @@ void TocNavParser::endElement(void* userData, const char* name) {
       self->currentLabel.clear();
       self->currentHref.clear();
     }
+    self->state = IN_LI;
+    return;
+  }
+
+  if (strcmp(name, "span") == 0 && self->state == IN_HEADING) {
     self->state = IN_LI;
     return;
   }
@@ -210,6 +237,11 @@ void TocNavParser::endElement(void* userData, const char* name) {
     if (self->olDepth > 0) {
       self->olDepth--;
     }
+    // A branch that ends without a link leads nowhere, and neither does its heading.
+    while (!self->waitingHeadings.empty() && self->waitingHeadings.back().level >= self->olDepth) {
+      self->waitingHeadings.pop_back();
+    }
+    self->itemNamed = true;  // of the <li> the list stands in
     self->state = (self->olDepth == 0) ? IN_NAV_TOC : IN_LI;
     return;
   }

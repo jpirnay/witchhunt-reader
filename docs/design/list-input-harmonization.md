@@ -335,7 +335,7 @@ render-published atomic, never a loop-task measurement — see `listWindow()` in
 | Pickers: Enum, Font, Dictionary, Keyboard layouts, Language | default | — | |
 | Settings, reader menu, reading-stats book list | default; on the X3, X4 and X4 Classic previous / next tab | — | `tabbed`; `leftRightSwitchTabs` from `hasFourDirectionKeys()` |
 | OPDS server list, OPDS settings, network mode, status bar, font download, finished book, weather city results | default | — | |
-| Chapter / TOC lists (EPUB, Markdown, XTC), footnotes, KOReader sync result | default | — | footnotes: Power via `onListOtherEvent` |
+| Chapter / TOC lists (EPUB, Markdown, XTC), footnotes, KOReader sync result | default; a contents that folds (`TocOutline`): Collapse / Expand | — | footnotes: Power via `onListOtherEvent` |
 | OPDS format picker | default | — | |
 | **OPDS catalog** | Search (feed has a search link) / Info (book selected) | — | closes #374; gains paging |
 | **Bookmarks, Starred pages** | Rename / Delete | — | |

@@ -160,7 +160,7 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Auto-rotate | ✅ follows the way the device is held (X3, X4 Classic, Picco) | ❌ |
 | Tilt page turn by a forward/back flick | ✅ as well as left/right (X3, X4 Classic, Picco) | ❌ left/right |
 
-**Both have:** table of contents, footnotes and links with Back through the last three, go to percent,
+**Both have:** table of contents (here its parts fold, and it opens at the part you are reading), footnotes and links with Back through the last three, go to percent,
 named bookmarks, automatic page turn, every press counted when you turn several pages quickly, tilt page turn on the X3, screenshots, reading orientation, XTC
 and TXT books, a configurable status bar, a Quick Resume sleep screen.
 
