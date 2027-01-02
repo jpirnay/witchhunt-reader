@@ -92,39 +92,77 @@ class Packs(unittest.TestCase):
 
 
 class Room(unittest.TestCase):
-    """A language may have 32,767 bytes of text. Pull requests that each stay within that can go past it together, and
-    then master does not build: say so while there is still room."""
+    """How much text a language may have: in all, and in the texts that the releases up to 2.60 know, which read the
+    same packs with a smaller limit. Pull requests that each stay within a limit can go past it together, and then master
+    does not build: say so while there is still room."""
+
+    OLD, NEW = "STR_OLD", "STR_NEW"
+    RELEASED = {gen_i18n.key_hash(OLD)}
+    YAML = {"Language-Greek": "greek.yaml", "Language-German": "german.yaml", "Language-Japanese": "japanese.yaml"}
 
     @staticmethod
-    def pack(text_bytes, code="EL", family="Language-Greek"):
-        """A pack whose one text takes text_bytes, its NUL included. Greek letters take two bytes each."""
-        text = "\u03b1" * ((text_bytes - 1) // 2) + "x" * ((text_bytes - 1) % 2)
-        payload, entries = gen_i18n.pack_payload(["STR_A"], [text], ["one"])
+    def text(size):
+        """A text that takes `size` bytes, its NUL included. Greek letters take two bytes each."""
+        return "\u03b1" * ((size - 1) // 2) + "x" * ((size - 1) % 2)
+
+    def pack(self, old, new=0, code="EL", family="Language-Greek"):
+        """A pack with `old` bytes of text under a key the releases know and `new` under one they do not."""
+        values = [self.text(size) if size else "" for size in (old, new)]
+        payload, entries = gen_i18n.pack_payload([self.OLD, self.NEW], values, ["one", "two"])
         return family, code.lower() + ".cplang", gen_i18n.build_pack_file(code, "\u0395\u03bb", payload, entries)
 
+    def warnings(self, *packs, github=False):
+        return gen_i18n.low_room_warnings(list(packs), self.YAML, self.RELEASED, github)
+
     def test_room_counts_bytes_not_letters(self):
-        self.assertEqual(gen_i18n.pack_room(self.pack(32_767)[2]), 0)
-        self.assertEqual(gen_i18n.pack_room(self.pack(32_000)[2]), 767)
+        self.assertEqual(gen_i18n.pack_room(self.pack(32_000)[2], self.RELEASED), (28_000, 767))
+
+    def test_a_key_newer_than_the_releases_counts_only_in_all(self):
+        self.assertEqual(gen_i18n.pack_room(self.pack(32_767, 20_000)[2], self.RELEASED), (7_233, 0))
+        self.assertEqual(gen_i18n.pack_room(self.pack(100, 59_900)[2], self.RELEASED), (0, 32_667))
+
+    def test_a_language_with_faces_in_the_slot_has_less_room(self):
+        pack = self.pack(1_000, 37_001, "JA", "Language-Japanese")
+        self.assertEqual(gen_i18n.pack_room(pack[2], self.RELEASED), (-1, 31_767))
+
+    def test_the_languages_with_faces_are_the_font_scripts(self):
+        sys.path.insert(0, str(Path(TRANSLATIONS).parents[1] / "EpdFont" / "scripts"))
+        import ui_font_coverage
+        self.assertEqual(gen_i18n.CJK_LANGUAGES, set(ui_font_coverage.CJK_UI_LANGUAGES))
 
     def test_a_language_short_of_room_is_named_with_the_bytes_left(self):
-        lines = gen_i18n.low_room_warnings([self.pack(32_767 - 499), self.pack(100, "DE", "Language-German")], {
-            "Language-Greek": "greek.yaml", "Language-German": "german.yaml"})
-        self.assertEqual(len(lines), 1)
-        self.assertTrue(lines[0].startswith("  WARNING: greek.yaml has room for 499 more bytes"), lines[0])
+        line, = self.warnings(self.pack(1_000, 58_501), self.pack(100, 0, "DE", "Language-German"))
+        self.assertTrue(line.startswith("  WARNING: greek.yaml has room for 499 more bytes of text, of 60,000"), line)
+
+    def test_a_language_short_of_room_in_the_releases_is_named_with_the_bytes_left(self):
+        line, = self.warnings(self.pack(32_767 - 499, 20_000))
+        self.assertTrue(line.startswith("  WARNING: greek.yaml has room for 499 more bytes, of 32,767, in the texts that"
+                                        " 2.60 and earlier know"), line)
 
     def test_enough_room_says_nothing(self):
-        self.assertEqual(gen_i18n.low_room_warnings([self.pack(32_767 - 500)], {"Language-Greek": "greek.yaml"}), [])
+        self.assertEqual(self.warnings(self.pack(32_767 - 500, 26_000)), [])
 
     def test_github_shows_it_at_the_file(self):
-        line, = gen_i18n.low_room_warnings([self.pack(32_767)], {"Language-Greek": "greek.yaml"}, github=True)
+        line, = self.warnings(self.pack(32_767), github=True)
         self.assertTrue(line.startswith("::warning file=lib/I18n/translations/greek.yaml,line=1::greek.yaml has room for 0 "),
                         line)
 
     def test_past_the_limit_the_error_says_by_how_much(self):
-        with mock.patch.object(gen_i18n, "MAX_BLOB_BYTES", 1000), self.assertRaises(ValueError) as caught:
+        with mock.patch.object(gen_i18n, "MAX_TEXT_BYTES", 1000), self.assertRaises(ValueError) as caught:
             gen_i18n.language_packs(TRANSLATIONS)
-        self.assertRegex(str(caught.exception), r"^\w+\.yaml has \d+ bytes of text too many")
+        self.assertRegex(str(caught.exception), r"^\w+\.yaml has [\d,]+ bytes of text too many: a reader holds 1,000")
 
+    def test_past_the_releases_limit_the_error_says_by_how_much(self):
+        with mock.patch.object(gen_i18n, "RELEASED_MAX_TEXT_BYTES", 1000), self.assertRaises(ValueError) as caught:
+            gen_i18n.language_packs(TRANSLATIONS)
+        self.assertRegex(str(caught.exception), r"^\w+\.yaml has [\d,]+ bytes too many in the texts that 2\.60 and")
+
+    def test_every_released_key_is_read(self):
+        # 1,027 keys at 2.60. Each that is still in the YAML files must be told from a newer one.
+        released = gen_i18n.load_released_hashes(TRANSLATIONS)
+        self.assertEqual(len(released), 1027)
+        self.assertIn(gen_i18n.key_hash("STR_SETTINGS_TITLE"), released)
+        self.assertNotIn(gen_i18n.key_hash("STR_FONT_WEIGHT"), released)
 
 
 if __name__ == "__main__":

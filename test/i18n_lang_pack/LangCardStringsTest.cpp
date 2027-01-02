@@ -22,6 +22,7 @@
 #include "I18nStrings.h"
 #include "LangCardStrings.h"
 #include "LangPack.h"
+#include "LangPackConvert.h"
 #include "esp_partition.h"
 
 namespace {
@@ -131,7 +132,7 @@ bool growUnlessRefused(size_t) { return !heapRefuses.load(); }
 
 // What the slot reads for `id`: its string, or nullptr for a key that reads as English.
 const char* slotString(const flp::Mapped& m, const uint16_t id) {
-  return (m.offsets[id] & flp::FALLBACK) ? nullptr : m.data + m.offsets[id];
+  return m.offsets[id] == flp::FALLBACK ? nullptr : m.data + m.offsets[id];
 }
 
 std::string orNull(const char* s) { return s ? std::string(s) : std::string("<English>"); }
@@ -191,6 +192,62 @@ TEST_F(LangCardStrings, EveryPackReadsKeyForKeyAsItsSlot) {
               (card.arenaBytes() / langcard::CHUNK_BYTES) * 353 + langcard::CHUNK_BYTES);
     flp::unmap();
   }
+}
+
+// A pack of `textBytes` of text spread over every key but each seventh, in stored blocks as the conversion writes one.
+MemPack longPack(const uint32_t textBytes) {
+  MemPack p;
+  struct Out {
+    std::vector<uint8_t>* bytes;
+    size_t at = 0;
+  } out{&p.bytes};
+  const langpack::PackWriter::Out sink{[](void* ctx, const void* data, const size_t len) {
+                                         auto* o = static_cast<Out*>(ctx);
+                                         const auto* b = static_cast<const uint8_t*>(data);
+                                         if (o->bytes->size() < o->at + len) o->bytes->resize(o->at + len);
+                                         memcpy(o->bytes->data() + o->at, b, len);
+                                         o->at += len;
+                                         return true;
+                                       },
+                                       [](void* ctx) {
+                                         static_cast<Out*>(ctx)->at = 0;
+                                         return true;
+                                       },
+                                       &out};
+  std::vector<uint8_t> block(1024);
+  langpack::PackWriter writer(sink, block.data(), block.size());
+  EXPECT_TRUE(writer.begin("el", "Long"));
+  const uint32_t entries = KEY_COUNT - (KEY_COUNT + 3) / 7;
+  for (uint16_t id = 0; id < KEY_COUNT; ++id) {
+    if (id % 7 == 3) continue;
+    std::string text = "key " + std::to_string(id) + " ";
+    text.resize(textBytes / entries - 1, '.');
+    EXPECT_TRUE(writer.add(KEY_HASHES[id], text.c_str()));
+  }
+  EXPECT_TRUE(writer.finish());
+  EXPECT_TRUE(langpack::parseHeader(p.bytes.data(), p.bytes.size(), p.h));
+  return p;
+}
+
+TEST_F(LangCardStrings, ALanguageOfTheMostTextReadsInFullFromTheSlotAndTheCard) {
+  MemPack pack = longPack(i18n_strings::MAX_TEXT_BYTES);
+  flp::Mapped m{};
+  ASSERT_TRUE(flp::acquire(7, pack.stamp(), KEY_COUNT, pack.strings(), nullptr, &m));
+  MemStringsFile file;
+  size_t past32Kb = 0;
+  // Two halves, each in a store of its own: together they are more than the arena holds, which no heap gives it either.
+  for (const uint16_t from : {uint16_t{0}, static_cast<uint16_t>(KEY_COUNT / 2)}) {
+    langcard::CardStrings card(file, &growAlways);
+    ASSERT_TRUE(card.open(7, pack.stamp(), KEY_COUNT, pack.strings()));
+    for (uint16_t id = from; id < (from ? KEY_COUNT : KEY_COUNT / 2); ++id) {
+      const std::string want = id % 7 == 3 ? "<English>" : "key " + std::to_string(id) + " ";
+      const char* slot = slotString(m, id);
+      ASSERT_EQ(want, orNull(slot).substr(0, want.size())) << "key " << id;
+      ASSERT_EQ(orNull(slot), orNull(card.get(id))) << "key " << id;
+      if (slot && m.offsets[id] >= 0x8000) ++past32Kb;
+    }
+  }
+  EXPECT_GT(past32Kb, 300u) << "texts that no release up to 2.60 could address";
 }
 
 TEST_F(LangCardStrings, AKeyIsReadFromTheCardOnceAndKeepsItsPointer) {
@@ -316,6 +373,11 @@ TEST_F(LangCardStrings, AFileOfAnotherPackFirmwareOrACutWriteIsBuiltAgain) {
   ASSERT_TRUE(openCard(pack.stamp() ^ 1, &built));
   EXPECT_TRUE(built);
   EXPECT_EQ(4, pack.builds);
+
+  file.placed[4] = 1;  // as 2.60 wrote it: 0x8000 for a key that reads as English, an offset here
+  ASSERT_TRUE(openCard(pack.stamp() ^ 1, &built));
+  EXPECT_TRUE(built);
+  EXPECT_EQ(5, pack.builds);
 }
 
 TEST_F(LangCardStrings, AFileThatCannotBeWrittenLeavesTheLanguageEnglish) {

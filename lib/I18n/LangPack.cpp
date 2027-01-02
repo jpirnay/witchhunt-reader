@@ -21,7 +21,7 @@ void put32(uint8_t* p, const uint32_t v) {
 namespace {
 
 constexpr char MAGIC[4] = {'C', 'P', 'L', 'G'};
-// No pack comes near it (Russian, the largest, inflates to ~31 KB); a header that says more is not one.
+// No pack comes near it (gen_i18n.py's MAX_TEXT_BYTES and 4 B a key); a header that says more is not one.
 constexpr uint32_t MAX_SECTION_BYTES = 1024 * 1024;
 
 uint16_t get16(const uint8_t* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }

@@ -134,7 +134,7 @@ TEST_P(LangSlotPsramImage, APackOnTheCardBecomesTheInterfaceWithoutThePartition)
       EXPECT_EQ(m.offsets[id], flp::FALLBACK) << "a key the pack lacks reads as English";
       continue;
     }
-    ASSERT_EQ(m.offsets[id] & flp::FALLBACK, 0);
+    ASSERT_NE(m.offsets[id], flp::FALLBACK);
     EXPECT_EQ(std::string(m.data + m.offsets[id]), it->second);
     ++translated;
   }

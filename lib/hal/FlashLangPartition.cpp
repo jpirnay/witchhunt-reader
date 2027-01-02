@@ -115,7 +115,7 @@ class ChunkedSlotWriter final : public StringsWriter {
 
   bool beginKey(const uint16_t id) override {
     const size_t at = written_ + fill_;
-    // Bit 15 is FALLBACK, so a string must start below 32 KB. gen_i18n.py refuses a pack with that much.
+    // An offset stays below FALLBACK. gen_i18n.py refuses a pack long before that (MAX_TEXT_BYTES).
     if (failed_ || !table_ || id >= keyCount_ || at >= FALLBACK) {
       LOG_ERR("FLP", "key %u refused at %u B", id, static_cast<unsigned>(at));
       failed_ = true;

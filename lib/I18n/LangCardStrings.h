@@ -34,7 +34,8 @@
 namespace langcard {
 
 constexpr char MAGIC[4] = {'C', 'P', 'L', 'S'};
-constexpr uint8_t FORMAT_VERSION = 1;
+// 2: FALLBACK is 0xFFFF, not bit 15 (FlashLangPartition's format 4).
+constexpr uint8_t FORMAT_VERSION = 2;
 constexpr uint32_t HEADER_BYTES = 20;
 constexpr uint32_t ENTRY_BYTES = 4;
 // The arena grows in chunks of this. A string never crosses a chunk, so it bounds a string's length too: the longest
@@ -42,7 +43,8 @@ constexpr uint32_t ENTRY_BYTES = 4;
 // a fragmented heap rather than splitting one of its large blocks.
 constexpr uint32_t CHUNK_BYTES = 1024;
 // A handle is a chunk index (6 bits) and an offset in it (10 bits); index 63 is never used, so 0xFFFE and 0xFFFF are
-// free to mean "English" and "not read yet". 63 KB: more than the 32 KB the strings can span (15-bit offsets).
+// free to mean "English" and "not read yet". 63 KB: more than the heap of a board in card mode ever gives it, since a
+// chunk is taken only while a 32 KB block stays free beside it (I18n.cpp).
 constexpr uint32_t MAX_CHUNKS = 63;
 // How long a card that refused a read, or a heap that refused a chunk, is left alone: every row of every frame asks
 // for its string, and each would otherwise try the card (or walk the heap) again.
