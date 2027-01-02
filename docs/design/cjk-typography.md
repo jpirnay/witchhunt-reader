@@ -401,3 +401,32 @@ Japanese, a Chinese and a Korean book at 1.5, 1.7 and 2.0 em against the old Nor
 
 Open follow-ups (lines that are not a block's in Book's style) are in
 [../future_work/cjk.md](../future_work/cjk.md), "Line spacing".
+
+### 11.9 The other style: Gothic beside Mincho
+
+A Japanese novel sets signs, letters, headings and speakers' names in Gothic (`font-family: sans-serif`) beside its
+Mincho text. The built-in Serif and Noto Sans stand for each other's generic family, but neither has CJK, and a family
+from the card had no such partner: the text was drawn in the body font.
+
+- **Which fonts.** Where the reader's font is one of the catalog's regional Noto CJK families, the other one of its
+  region draws the other generic family, if it is installed (`SdCardFontSystem::cjkCounterpart`,
+  `selectBookFamilies()`). No setting of its own: it belongs to Publisher Fonts' Accents and All Text, which already
+  decide whether a book's choice of font counts.
+- **Its place.** It takes the first accent place the book's own families leave, so loading, the section key and the
+  memory ladder (`limitBookAccents()`) treat it as an accent. It is left out where the book's own font draws the
+  body, or where the body itself asks for that style. A Backup Font that is the same family is loaded once.
+- **Not asked: whether the book uses it.** The CSS of the common Japanese templates always names both styles, so the
+  CSS cannot tell, and the cost of a family that draws nothing is small (below).
+
+Measured on an X3 (2027-01-02, Noto Serif JP 19 pt, portrait, vertical text, one run each), without the pairing
+(Publisher Fonts on Body Text) and with it (All Text):
+
+| Chapter | Layout without | Layout with | Free heap while reading |
+|---|---|---|---|
+| 12,000 characters, no Gothic | 4.35 s | 4.32 s | 46.5 KB, 45.0 KB |
+| the same, 10% in Gothic | 3.10 s | 4.03 s | 46.3 KB, 45.0 KB |
+| the same, 50% in Gothic | 3.08 s | 3.67 s | 46.3 KB, 45.0 KB |
+| a novel's chapter, 36,858 characters, 483 passages in Gothic | 30.7 s | 32.9 s | 41.6 KB, 40.6 KB |
+
+The extra time is the first use of each Gothic character; the chapters ran in the table's order, so the first one also
+paid for the Mincho characters. A page took as long to prepare with the pairing as without.
