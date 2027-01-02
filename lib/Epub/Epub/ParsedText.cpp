@@ -611,12 +611,12 @@ bool combineRequestedFor(const uint8_t mode, const std::string_view token) {
          std::all_of(token.begin(), token.end(), [](const char c) { return c >= '0' && c <= '9'; });
 }
 
-// The em of CJK text in this face and size: the advance of 一. 0 when the face has no 一 of its own: a Latin font
+// The em of CJK text in this face and size: the advance of 一 (emGlyphStyle). 0 when the font has none: a Latin font
 // draws CJK characters as its replacement glyph, whose advance says nothing about CJK widths, so no mark is taken
 // for full-width punctuation and no grid is made from it.
-int cjkEm(const GfxRenderer& renderer, const int fontId, const EpdFontFamily::Style style, const TextScale scale) {
-  if (!renderer.hasGlyph(fontId, 0x4E00, style)) return 0;
-  return measureWordWidth(renderer, fontId, "\xE4\xB8\x80", style, scale, LinePen{});  // 一
+int cjkEm(const GfxRenderer& renderer, const int fontId, EpdFontFamily::Style style, const TextScale scale) {
+  if (!emGlyphStyle(renderer, fontId, style)) return 0;
+  return measureWordWidth(renderer, fontId, kColumnEmUtf8, style, scale, LinePen{});
 }
 
 // An item's part of what a push-in tier gives (`tierNeed` of the tier's `tierTotal`), shared in line order by
