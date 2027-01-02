@@ -28,7 +28,7 @@ void TocOutline::load(const int count, const int current, const int fits, const 
   folds_ = true;
   topLevel_ = static_cast<uint8_t>(least);
   if (current >= 0 && current < count_) openTo(current, false);
-  countRows();
+  layOut(current);
 }
 
 int TocOutline::entryAt(const int row) {
@@ -37,49 +37,50 @@ int TocOutline::entryAt(const int row) {
   if (row < rowsFirst_ || rowsKnown_ == 0) {
     // From the start: whether an entry has a row depends on those before it.
     rowsFirst_ = 0;
-    rowsKnown_ = 1;
-    shown_[0] = 0;
+    rowsKnown_ = 0;
+    keep(describe(0), 0);
   }
   while (row >= rowsFirst_ + rowsKnown_) {
-    const int next = nextShown(shown_[rowsKnown_ - 1]);
-    if (next < 0) return -1;  // the card did not give what it gave before
-    if (rowsKnown_ == kRowWindow) {
-      // Half of it stays, for a render that goes back to the top of its page.
-      constexpr int kKept = kRowWindow / 2;
-      std::copy(shown_ + kRowWindow - kKept, shown_ + kRowWindow, shown_);
-      rowsFirst_ += kRowWindow - kKept;
-      rowsKnown_ = kKept;
-    }
-    shown_[rowsKnown_++] = next;
+    Row next = shown_[rowsKnown_ - 1];
+    if (!step(next)) return -1;  // the card did not give what it gave before
+    keep(next, rowsFirst_ + rowsKnown_);
   }
-  return shown_[row - rowsFirst_];
+  return shown_[row - rowsFirst_].entry;
 }
 
 int TocOutline::rowOf(const int entry) {
   if (!folds_) return std::clamp(entry, 0, std::max(rows_ - 1, 0));
-  int row = 0;
-  for (int next = nextShown(0); next >= 0 && next <= entry; next = nextShown(next)) ++row;
-  return row;
+  if (const Row* const row = known(entry)) return rowsFirst_ + static_cast<int>(row - shown_);
+  int found = 0;
+  Row row = describe(0);
+  for (int at = 0; row.entry <= entry; ++at) {
+    found = at;
+    if (!step(row)) break;
+  }
+  return found;
 }
 
 TocOutline::Mark TocOutline::markOf(const int entry) {
-  if (!folds_ || !hasBranch(entry)) return Mark::None;
+  if (!folds_ || entry < 0 || entry >= count_) return Mark::None;
+  const Row* const row = known(entry);
+  if (!(row ? row->branch : describe(entry).branch)) return Mark::None;
   return isOpen(entry) ? Mark::Open : Mark::Folded;
 }
 
 bool TocOutline::open(const int entry) {
   if (markOf(entry) != Mark::Folded) return false;
   openTo(entry, true);
-  countRows();
+  layOut(entry);
   return true;
 }
 
 int TocOutline::headingToFold(const int entry) {
   if (!folds_ || entry < 0 || entry >= count_) return -1;
   if (isOpen(entry)) return entry;
-  const int level = levelOf(entry);
+  const Row* const row = known(entry);
+  const int level = row ? row->level : levelOf(entry);
   for (int i = pathLength_ - 1; i >= 0; --i) {
-    if (path_[i] < entry && levelOf(path_[i]) < level) return path_[i];
+    if (path_[i] < entry && pathLevel_[i] < level) return path_[i];
   }
   return -1;
 }
@@ -88,7 +89,7 @@ int TocOutline::fold(const int entry) {
   const int heading = headingToFold(entry);
   if (heading < 0) return -1;
   while (pathLength_ > 0 && path_[pathLength_ - 1] >= heading) --pathLength_;
-  countRows();
+  layOut(heading);
   return heading;
 }
 
@@ -105,7 +106,7 @@ bool TocOutline::readWindow(const int first) {
   windowFirst_ = first;
   windowCount_ = 0;
   const int wanted = std::min(kWindowEntries, count_ - first);
-  uint8_t part[64];
+  uint8_t part[256];  // each call finds its place in the book's index anew
   while (windowCount_ < wanted) {
     const int count = std::min(static_cast<int>(sizeof(part)), wanted - windowCount_);
     if (!read_(ctx_, first + windowCount_, count, part)) {
@@ -123,42 +124,75 @@ bool TocOutline::readWindow(const int first) {
   return true;
 }
 
-int TocOutline::nextShown(const int entry) {
-  int next = entry + 1;
-  if (next < count_ && !isOpen(entry)) {
-    const int level = levelOf(entry);
-    while (next < count_ && levelOf(next) > level) ++next;
+TocOutline::Row TocOutline::describe(const int entry) {
+  const int level = levelOf(entry);
+  return {entry, static_cast<uint8_t>(level), entry + 1 < count_ && levelOf(entry + 1) > level};
+}
+
+bool TocOutline::step(Row& row) {
+  int next = row.entry + 1;
+  if (row.branch && !isOpen(row.entry)) {
+    while (next < count_ && levelOf(next) > row.level) ++next;
   }
-  return next < count_ ? next : -1;
+  if (next >= count_) return false;
+  row = describe(next);
+  return true;
+}
+
+const TocOutline::Row* TocOutline::known(const int entry) const {
+  const Row* const end = shown_ + rowsKnown_;
+  const Row* const at =
+      std::lower_bound(shown_, end, entry, [](const Row& row, const int wanted) { return row.entry < wanted; });
+  return at != end && at->entry == entry ? at : nullptr;
 }
 
 bool TocOutline::isOpen(const int entry) const {
   return std::find(path_, path_ + pathLength_, entry) != path_ + pathLength_;
 }
 
-bool TocOutline::hasBranch(const int entry) {
-  return entry >= 0 && entry + 1 < count_ && levelOf(entry + 1) > levelOf(entry);
-}
-
 void TocOutline::openTo(const int entry, const bool itself) {
   // Innermost first, into the end of the path, then to its front. Each heading is at a level less than the one
   // below it, so that kMaxDepth of them is all there can be.
   int at = kMaxDepth;
-  if (itself) path_[--at] = entry;
   int level = levelOf(entry);
+  const auto add = [this, &at](const int heading, const int headingLevel) {
+    path_[--at] = heading;
+    pathLevel_[at] = static_cast<uint8_t>(headingLevel);
+  };
+  if (itself) add(entry, level);
   for (int i = entry - 1; i >= 0 && level > topLevel_; --i) {
     const int above = levelOf(i);
     if (above >= level) continue;
-    path_[--at] = i;
+    add(i, above);
     level = above;
   }
   pathLength_ = kMaxDepth - at;
   std::copy(path_ + at, path_ + kMaxDepth, path_);
+  std::copy(pathLevel_ + at, pathLevel_ + kMaxDepth, pathLevel_);
 }
 
-void TocOutline::countRows() {
+void TocOutline::layOut(const int entry) {
   rowsFirst_ = 0;
   rowsKnown_ = 0;
   rows_ = 0;
-  for (int entry = 0; entry >= 0; entry = nextShown(entry)) ++rows_;
+  int around = 0;
+  bool room = true;
+  Row row = describe(0);
+  do {
+    if (row.entry <= entry) around = rows_;
+    room = room && keep(row, around);
+    ++rows_;
+  } while (step(row));
+}
+
+bool TocOutline::keep(const Row& row, const int around) {
+  if (rowsKnown_ == kRowWindow) {
+    const int gone = around - kRowWindow / 2 - rowsFirst_;
+    if (gone <= 0) return false;
+    std::copy(shown_ + gone, shown_ + kRowWindow, shown_);
+    rowsFirst_ += gone;
+    rowsKnown_ -= gone;
+  }
+  shown_[rowsKnown_++] = row;
+  return true;
 }

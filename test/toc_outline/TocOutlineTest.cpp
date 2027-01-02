@@ -41,6 +41,15 @@ std::vector<int> entries(TocOutline& outline) {
   return out;
 }
 
+Contents bookOfParts(const int parts, const int chapters) {
+  Contents book;
+  for (int part = 0; part < parts; ++part) {
+    book.levels.push_back(1);
+    book.levels.insert(book.levels.end(), chapters, 2);
+  }
+  return book;
+}
+
 // 0 Preface, 1 Part One (2, 3 (4, 5), 6), 7 Part Two (8, 9), 10 Notes
 const Contents kBook{{1, 1, 2, 2, 3, 3, 2, 1, 2, 2, 1}};
 
@@ -179,7 +188,7 @@ TEST(TocOutline, EveryRowFollowsTheRule) {
   std::mt19937 random(7);
   for (int round = 0; round < 300; ++round) {
     Contents contents;
-    const int count = 2 + static_cast<int>(random() % 90);
+    const int count = 2 + static_cast<int>(random() % (round % 10 ? 90 : 600));  // at times more rows than are kept
     const int depth = 2 + static_cast<int>(random() % 5);
     for (int i = 0; i < count; ++i) contents.levels.push_back(static_cast<uint8_t>(1 + random() % depth));
     const auto& levels = contents.levels;
@@ -226,16 +235,10 @@ TEST(TocOutline, EveryRowFollowsTheRule) {
   }
 }
 
-// A contents longer than the window of levels, as a Bible's with its verses or a dictionary's: the same rows, and a
-// page of them costs one walk.
+// A contents longer than the window of levels, as a Bible's with its verses or a dictionary's: the same rows.
 TEST(TocOutline, AContentsLongerThanItsWindowIsReadInParts) {
-  Contents large;
-  for (int book = 0; book < 250; ++book) {
-    large.levels.push_back(1);
-    large.levels.insert(large.levels.end(), 40, 2);
-  }
-  const int count = static_cast<int>(large.levels.size());
-  ASSERT_GT(count, 4 * TocOutline::kWindowEntries);
+  const Contents large = bookOfParts(250, 40);
+  ASSERT_GT(large.levels.size(), 4u * TocOutline::kWindowEntries);
   TocOutline outline;
   const int current = 41 * 200 + 7;
   load(outline, large, current);
@@ -243,14 +246,66 @@ TEST(TocOutline, AContentsLongerThanItsWindowIsReadInParts) {
   const int row = outline.rowOf(current);
   EXPECT_EQ(row, 200 + 7);
   EXPECT_EQ(outline.entryAt(row), current);
-
-  large.entriesRead = 0;
-  for (int pass = 0; pass < 2; ++pass) {
-    for (int i = row - 20; i < row; ++i) EXPECT_EQ(outline.entryAt(i), i <= 200 ? i * 41 : 41 * 200 + i - 200);
-  }
-  EXPECT_LE(large.entriesRead, count) << "a screen of rows, laid out and then drawn";
+  for (int i = row - 20; i < row; ++i) EXPECT_EQ(outline.entryAt(i), i <= 200 ? i * 41 : 41 * 200 + i - 200);
 
   EXPECT_TRUE(outline.open(0));
   EXPECT_EQ(outline.entryAt(outline.rowCount() - 1), 41 * 249);
   EXPECT_EQ(outline.entryAt(3), 3);
+}
+
+// What a press costs there. The card's reads are the time it takes: on an X3, a list that asked for the levels again at
+// every row it drew took 4.7 s to fold a part of 5,000 entries (2027-01-02).
+TEST(TocOutline, APressInALongContentsWalksAlongItOnce) {
+  Contents large = bookOfParts(250, 40);
+  const int count = static_cast<int>(large.levels.size());
+  constexpr int kWindow = TocOutline::kWindowEntries;
+  constexpr int kPage = 16;
+  TocOutline outline;
+
+  // As the chapter list asks: each row with its mark, laid out and then drawn, and the sides' hints.
+  const auto draw = [&outline](const int top, const int selected) {
+    for (int pass = 0; pass < 2; ++pass) {
+      for (int row = top; row < std::min(top + kPage, outline.rowCount()); ++row) {
+        const int entry = outline.entryAt(row);
+        ASSERT_GE(entry, 0);
+        outline.markOf(entry);
+      }
+      outline.headingToFold(outline.entryAt(selected));
+      outline.markOf(outline.entryAt(selected));
+    }
+  };
+  const auto cost = [&large](const auto& press) {
+    large.entriesRead = 0;
+    press();
+    return large.entriesRead;
+  };
+
+  const int current = 41 * 200 + 7;
+  int row = 0;
+  EXPECT_LE(cost([&] {
+              load(outline, large, current);
+              row = outline.rowOf(current);
+            }),
+            2 * count + 2 * kWindow);
+  EXPECT_EQ(cost([&] { draw(row - kPage + 1, row); }), 0) << "the selected row last";
+  EXPECT_EQ(cost([&] { draw(row, row); }), 0) << "and first";
+  EXPECT_LE(cost([&] { draw(row + 1, row + 1 + kPage); }), count) << "a page on";
+  EXPECT_LE(cost([&] { draw(row - 3 * kPage, row - 3 * kPage); }), count + kWindow) << "pages back";
+
+  EXPECT_LE(cost([&] {
+              const int heading = outline.fold(current);
+              ASSERT_EQ(heading, 41 * 200);
+              row = outline.rowOf(heading);
+              draw(row - kPage / 2, row);
+            }),
+            count + 2 * kWindow);
+  EXPECT_EQ(row, 200);
+  EXPECT_EQ(cost([&] { draw(row - kPage / 2 + 1, row + 1); }), 0) << "a row on";
+  EXPECT_LE(cost([&] {
+              ASSERT_TRUE(outline.open(41 * 201));
+              row = outline.rowOf(41 * 201);
+              draw(row, row);
+            }),
+            count + 2 * kWindow);
+  EXPECT_EQ(row, 201);
 }

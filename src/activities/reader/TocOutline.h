@@ -8,8 +8,10 @@
 // handful of entries however many the book has.
 //
 // An entry's branch is the run of deeper entries behind it. Its level is the only thing read, from the card, through a
-// window of fixed size: a contents of kWindowEntries is read once, a longer one in parts, as often as a walk along it
-// leaves the window. Nothing here grows with the book. Not thread-safe: the chapter list asks under the RenderLock.
+// window of fixed size: a contents of kWindowEntries is read once, a longer one in parts. There a walk along all of it
+// is the cost that counts (on the X3 about 0.1 s for 5,000 entries), so that opening or folding a branch makes one, and
+// the rows around it are kept with what they show. Nothing here grows with the book. Not thread-safe: the chapter list
+// asks under the RenderLock.
 //
 // The idea of a contents that opens at the branch being read: kiokonaki/lector #686 (Diogo D. Moreira), whose TocTree
 // holds a byte for each entry and lets any number of branches stand open.
@@ -24,7 +26,7 @@ class TocOutline {
   // Levels from here on count as one.
   static constexpr int kMaxDepth = 16;
   static constexpr int kWindowEntries = 2048;
-  // More than a screen of the smallest rows holds on any board.
+  // Twice what a screen of the smallest rows holds on any board: a page to either side of a row.
   static constexpr int kRowWindow = 48;
 
   // `count` entries with the branch open that holds `current` (-1: none). A list of no more than `fits` rows is shown
@@ -38,7 +40,7 @@ class TocOutline {
   int entryAt(int row);
   // The row of `entry`, or of the folded heading it lies under.
   int rowOf(int entry);
-  Mark markOf(int entry);
+  Mark markOf(int entry);  // of an entry that has a row
 
   // `entry` is one that has a row. open(): its branch alone, with those it lies in. False when it has none, or is open.
   bool open(int entry);
@@ -49,16 +51,29 @@ class TocOutline {
   int fold(int entry);
 
  private:
+  struct Row {
+    int entry;
+    uint8_t level;
+    bool branch;  // deeper entries follow it
+  };
+
   int levelOf(int entry);
   // False when the card did not give the levels; the entries of the window then count as being at the top.
   bool readWindow(int first);
-  // The next entry that has a row after `entry`, which has one. -1 behind the last.
-  int nextShown(int entry);
+  Row describe(int entry);
+  // Steps `row` on to the next one. False behind the last. It reads forwards only, so that a walk reads no window
+  // twice.
+  bool step(Row& row);
+  // What is known of `entry` if it has one of the rows kept, else nullptr.
+  const Row* known(int entry) const;
   bool isOpen(int entry) const;
-  bool hasBranch(int entry);
   // Opens the branches `entry` lies in, and its own if `itself`.
   void openTo(int entry, bool itself);
-  void countRows();
+  // Counts the rows, and keeps those around the one of `entry`.
+  void layOut(int entry);
+  // Takes up the row behind those kept. With no room left, those further than half a window before `around` go; false
+  // when there are none.
+  bool keep(const Row& row, int around);
 
   ReadLevels read_ = nullptr;
   const void* ctx_ = nullptr;
@@ -69,6 +84,7 @@ class TocOutline {
 
   // The open headings, outermost first, each at a deeper level than the one before.
   int path_[kMaxDepth] = {};
+  uint8_t pathLevel_[kMaxDepth] = {};
   int pathLength_ = 0;
 
   // The levels of [windowFirst_, windowFirst_ + windowCount_), two to a byte.
@@ -76,8 +92,8 @@ class TocOutline {
   int windowCount_ = 0;
   uint8_t levels_[kWindowEntries / 2] = {};
 
-  // The entries of the rows [rowsFirst_, rowsFirst_ + rowsKnown_): a render asks for a screen of them, twice.
+  // The rows [rowsFirst_, rowsFirst_ + rowsKnown_): a render asks for a screen of them, twice.
   int rowsFirst_ = 0;
   int rowsKnown_ = 0;
-  int shown_[kRowWindow] = {};
+  Row shown_[kRowWindow] = {};
 };
