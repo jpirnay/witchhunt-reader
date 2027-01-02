@@ -86,15 +86,16 @@ def main():
     for lang_code, (_, region_path) in CJK_UI_LANGUAGES.items():
         needed = (translation_characters(lang_code) | {CJK_UI_STAND_IN, CJK_UI_IDEOGRAPHIC_SPACE}) - ui_covered
         font = source_font(region_path)
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as f:
-            f.write("".join(chr(cp) for cp in sorted(needed)))
-            chars_path = f.name
+        chars = DOWNLOAD_DIR / f"characters_{lang_code.lower()}.txt"
+        chars.write_text("".join(chr(cp) for cp in sorted(needed)), encoding="utf-8")
         try:
             for points in sizes:
                 face = cjk_face_name(lang_code, points)
                 out = FONTS_DIR / f"{face}.h"
-                cmd = [sys.executable, str(SCRIPT_DIR / "fontconvert.py"), face, str(points), str(font),
-                       "--codepoints-file", chars_path]
+                # fontconvert.py writes its command line into the header: paths from here, the same on every machine
+                # and in every run, so a face whose characters did not change comes out as it was.
+                cmd = [sys.executable, "fontconvert.py", face, str(points), font.relative_to(SCRIPT_DIR).as_posix(),
+                       "--codepoints-file", chars.relative_to(SCRIPT_DIR).as_posix()]
                 with open(out, "w", encoding="utf-8", newline="\n") as header:
                     subprocess.run(cmd, check=True, stdout=header, cwd=SCRIPT_DIR)
                 subprocess.run([sys.executable, str(SCRIPT_DIR / "compress_ui_face.py"), str(out)], check=True,
@@ -102,7 +103,7 @@ def main():
                 generated.append((lang_code, face, needed))
                 print(f"Generated {out.relative_to(REPO_ROOT)} ({len(needed)} characters)")
         finally:
-            Path(chars_path).unlink(missing_ok=True)
+            chars.unlink(missing_ok=True)
 
     # The same deduplication convert-builtin-fonts.sh runs, proven byte-equivalent the same way:
     # the sizes of one language share their interval table.

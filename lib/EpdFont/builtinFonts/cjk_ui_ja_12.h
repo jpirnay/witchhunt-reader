@@ -4,7 +4,7 @@
  * size: 12
  * mode: 1-bit  compressed: zopfli, rows byte-aligned, 2048 B groups (compress_ui_face.py)
  * hinting: auto (FT_LOAD_FORCE_AUTOHINT — grid-fits stems to whole pixels; ink re-centred on the unhinted outline)
- * Command used: /home/jens/_development/witchhunt-reader/.claude/worktrees/i18n-ja-ru-de/lib/EpdFont/scripts/fontconvert.py cjk_ui_ja_12 12 /home/jens/_development/witchhunt-reader/.claude/worktrees/i18n-ja-ru-de/lib/EpdFont/scripts/downloaded_fonts/NotoSansCJK/NotoSansCJKjp-Regular.otf --codepoints-file /tmp/tmpbn7bx3c_.txt
+ * Command used: fontconvert.py cjk_ui_ja_12 12 downloaded_fonts/NotoSansCJK/NotoSansCJKjp-Regular.otf --codepoints-file downloaded_fonts/NotoSansCJK/characters_ja.txt
  */
 #pragma once
 #include "EpdFontData.h"
