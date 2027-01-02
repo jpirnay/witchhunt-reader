@@ -1,0 +1,18 @@
+{
+  "_tag": "zh-Hant",
+  "File Manager": "檔案管理",
+  "Settings": "設定",
+  "Home Screen": "主畫面",
+  "Font Manager": "字型管理",
+  "Dictionaries": "字典",
+  "Reading Stats": "閱讀統計",
+  "Plugins": "外掛",
+  "System Info": "系統資訊",
+  "Diagnostics": "診斷",
+  "Colour mode: Automatic (as the system)": "色彩模式：自動（跟隨系統）",
+  "Colour mode: Light": "色彩模式：淺色",
+  "Colour mode: Dark": "色彩模式：深色",
+  "Welcome to your reader": "歡迎使用你的閱讀器",
+  "Fast start page designed for weak connections": "快速起始頁，專為較弱的網路連線設計",
+  "Version {version}": "版本 {version}"
+}

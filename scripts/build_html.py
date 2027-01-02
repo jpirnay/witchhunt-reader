@@ -637,16 +637,11 @@ for root, _, files in os.walk(SRC_DIR):
 # The external assets, gzipped once and kept in .pio/web-cache until their source changes.
 cache_dir = os.path.join(project_dir, ".pio", "web-cache")
 os.makedirs(cache_dir, exist_ok=True)
-for name, rel_source, ctype in EXTERNAL_ASSETS:
-    source = os.path.join(project_dir, rel_source)
-    if not os.path.isfile(source):
-        raise SystemExit(f"ERROR [build_html.py]: missing {rel_source}, which the web bundle needs")
+
+
+def add_to_bundle(name: str, data: bytes, ctype: str) -> None:
+    """A bundle file that is no page or script of src/network/html, gzipped unless the cache has it."""
     stem, ext = os.path.splitext(name)
-    ident = sanitize_identifier(f"{stem}{ext[1:].capitalize()}")
-    with open(source, "rb") as f:
-        data = f.read()
-    if name.endswith(TEXT_EXTENSIONS):
-        data = normalise_text(data)
     bundle_sources[f"{name}.gz"] = data
     # The cache holds a gzip of exactly these bytes, or it is made again: a source newer than its
     # cache, or one cached before line endings were normalised, both fail the comparison.
@@ -665,7 +660,31 @@ for name, rel_source, ctype in EXTERNAL_ASSETS:
         with open(cached, "wb") as g:
             g.write(compressed)
         print(f"Generated: {cached} ({len(compressed)} bytes)")
-    bundle_entries.append((f"{name}.gz", ident, ctype, compressed))
+    bundle_entries.append((f"{name}.gz", sanitize_identifier(f"{stem}{ext[1:].capitalize()}"), ctype, compressed))
+
+
+for name, rel_source, ctype in EXTERNAL_ASSETS:
+    source = os.path.join(project_dir, rel_source)
+    if not os.path.isfile(source):
+        raise SystemExit(f"ERROR [build_html.py]: missing {rel_source}, which the web bundle needs")
+    with open(source, "rb") as f:
+        data = f.read()
+    add_to_bundle(name, normalise_text(data) if name.endswith(TEXT_EXTENSIONS) else data, ctype)
+
+# The pages' texts in other languages, one texts-<code>.js each, of which the server answers /js/texts.js with the one
+# for the language set on the reader (WebAssets::serveTexts()).
+sys.path.insert(0, os.path.join(project_dir, "scripts"))
+import web_texts  # noqa: E402  (beside this script, which PlatformIO runs without its folder on the path)
+
+page_texts, text_languages, text_faults = web_texts.check(project_dir)
+if text_faults:
+    raise SystemExit("\n".join(f"ERROR [build_html.py]: {fault}" for fault in text_faults))
+for language in text_languages:
+    add_to_bundle(
+        f"texts-{language.code}.js",
+        web_texts.language_script(language, page_texts).encode("utf-8"),
+        "application/javascript",
+    )
 
 bundle_dir = (
     scons_env.subst("$BUILD_DIR") if scons_env is not None else os.path.join(project_dir, ".pio", "web")

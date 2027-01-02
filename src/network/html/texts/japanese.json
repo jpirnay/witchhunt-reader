@@ -1,0 +1,18 @@
+{
+  "_tag": "ja",
+  "File Manager": "ファイル管理",
+  "Settings": "設定",
+  "Home Screen": "ホーム画面",
+  "Font Manager": "フォント管理",
+  "Dictionaries": "辞書",
+  "Reading Stats": "読書統計",
+  "Plugins": "プラグイン",
+  "System Info": "システム情報",
+  "Diagnostics": "診断",
+  "Colour mode: Automatic (as the system)": "カラーモード：自動（システムに合わせる）",
+  "Colour mode: Light": "カラーモード：ライト",
+  "Colour mode: Dark": "カラーモード：ダーク",
+  "Welcome to your reader": "リーダーへようこそ",
+  "Fast start page designed for weak connections": "電波が弱くてもすばやく開くスタートページ",
+  "Version {version}": "バージョン {version}"
+}

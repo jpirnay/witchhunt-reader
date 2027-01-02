@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-tl-page>
 
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!--#include file="shared/ThemeInit.html.inc" -->
+  <!--#include file="shared/Texts.html.inc" -->
   <title>%%CROSSPOINT%%</title>
   <style>
     <!--#include file="shared/Theme.css.inc" -->
@@ -54,17 +55,17 @@
   <main class="card launch">
     <div class="logo" aria-hidden="true">📚</div>
     <h1>%%CROSSPOINT%%</h1>
-    <p class="subtitle">Welcome to your reader</p>
+    <p class="subtitle" data-tl>Welcome to your reader</p>
     <p class="version" id="version">&nbsp;</p>
     <!--#include file="shared/NavLinks.html.inc" -->
-    <p class="footer">Fast start page designed for weak connections</p>
+    <p class="footer" data-tl>Fast start page designed for weak connections</p>
   </main>
   <script>
     // Asked for rather than built in: this page is served from the SD card bundle,
     // which a firmware update keeps when the pages themselves did not change.
     fetch('/api/status/fast')
       .then((r) => r.json())
-      .then((s) => { document.getElementById('version').textContent = 'Version ' + s.version; })
+      .then((s) => { document.getElementById('version').textContent = tl('Version {version}', { version: s.version }); })
       .catch(() => {});
   </script>
 </body>

@@ -8,6 +8,7 @@
 #include <wolfssl/wolfcrypt/sha256.h>  // GPL-2.0-or-later (LICENSES/README.md)
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 
@@ -176,12 +177,22 @@ const char* stateName(const State state) {
   return "missing";
 }
 
-bool serve(WebServer& server, const web_bundle::Index index) {
+namespace {
+
+// The bundle file `name` ("jszip.min.js") as an index into ENTRIES; ENTRY_COUNT when there is none.
+size_t findEntry(const char* name) {
+  const size_t len = strlen(name);
+  for (size_t i = 0; i < web_bundle::ENTRY_COUNT; i++) {
+    const web_bundle::Entry& entry = web_bundle::ENTRIES[i];
+    if (strncmp(entry.file, name, len) == 0 && strcmp(entry.file + len, ".gz") == 0) return i;
+  }
+  return web_bundle::ENTRY_COUNT;
+}
+
+bool serveEntry(WebServer& server, const size_t index, const char* etag) {
   if (state() != State::Installed) return false;
 
-  // The pages' identity stands for every file in the bundle. The headers go out only with an
-  // answer: a false return leaves the response to the caller.
-  const char* etag = web_bundle::ETAG;
+  // The headers go out only with an answer: a false return leaves the response to the caller.
   if (server.header("If-None-Match") == etag) {
     server.sendHeader("Cache-Control", "no-cache");
     server.sendHeader("ETag", etag);
@@ -222,16 +233,34 @@ bool serve(WebServer& server, const web_bundle::Index index) {
   return true;
 }
 
+}  // namespace
+
+// The pages' identity stands for every file in the bundle.
+bool serve(WebServer& server, const web_bundle::Index index) { return serveEntry(server, index, web_bundle::ETAG); }
+
 bool serveScript(WebServer& server, const char* name) {
-  const size_t len = strlen(name);
-  for (size_t i = 0; i < web_bundle::ENTRY_COUNT; i++) {
-    const web_bundle::Entry& entry = web_bundle::ENTRIES[i];
-    if (strcmp(entry.contentType, "text/html") == 0) continue;  // pages have routes of their own
-    if (strncmp(entry.file, name, len) == 0 && strcmp(entry.file + len, ".gz") == 0) {
-      return serve(server, static_cast<web_bundle::Index>(i));
-    }
+  const size_t index = findEntry(name);
+  if (index == web_bundle::ENTRY_COUNT) return false;
+  if (strcmp(web_bundle::ENTRIES[index].contentType, "text/html") == 0) return false;  // pages have their own routes
+  return serveEntry(server, index, web_bundle::ETAG);
+}
+
+bool serveTexts(WebServer& server, const char* language) {
+  if (state() != State::Installed) return false;
+  char code[8];
+  snprintf(code, sizeof(code), "%s", language);
+  for (char& c : code) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+  char name[24];
+  snprintf(name, sizeof(name), "texts-%s.js", code);
+  const size_t index = findEntry(name);
+  if (index == web_bundle::ENTRY_COUNT) {
+    server.sendHeader("Cache-Control", "no-cache");
+    server.send(200, "application/javascript", "");
+    return true;
   }
-  return false;
+  char etag[sizeof(web_bundle::ETAG) + sizeof(code)];
+  snprintf(etag, sizeof(etag), "%.*s-%s\"", static_cast<int>(sizeof(web_bundle::ETAG) - 2), web_bundle::ETAG, code);
+  return serveEntry(server, index, etag);
 }
 
 const char* releaseTag() { return WEB_BUNDLE_RELEASE_TAG; }
