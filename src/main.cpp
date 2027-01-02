@@ -1706,7 +1706,11 @@ bool chooseEpubFonts(const char* path, const bool wait, const bool opening, Epub
   fonts.families[0] = bookFamily[0] != '\0' ? bookFamily : fonts.body.c_str();
   fonts.backup = sdFontSystem.backupFamilyBeside(fonts.families[0]);
   fonts.families[1] = fonts.backup.c_str();
-  for (uint8_t n = 0; n < BookFonts::kMaxAccents; ++n) fonts.families[2 + n] = sdFontSystem.accentFamilyName(n);
+  for (uint8_t n = 0; n < BookFonts::kMaxAccents; ++n) {
+    // The Backup Font may be the one that draws the book's other style too: loaded once.
+    const char* const accent = sdFontSystem.accentFamilyName(n);
+    fonts.families[2 + n] = fonts.backup == accent ? "" : accent;
+  }
   return true;
 }
 }  // namespace

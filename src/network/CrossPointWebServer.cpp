@@ -1130,7 +1130,10 @@ void CrossPointWebServer::handleBundledScript() const {
   if (rejectIfLowMemory(server.get(), MIN_HEAP_FOR_HTML)) return;
   // A script, so no redirect to a page: each page copes without one (the File Manager says, for
   // instance, that Details is not available).
-  if (!WebAssets::serveScript(*server, server->pathArg(0).c_str())) server->send(404, "text/plain", "Not installed");
+  const String name = server->pathArg(0);
+  const bool served = name == "texts.js" ? WebAssets::serveTexts(*server, I18N.getLanguageCode(I18N.getLanguage()))
+                                         : WebAssets::serveScript(*server, name.c_str());
+  if (!served) server->send(404, "text/plain", "Not installed");
 }
 
 void CrossPointWebServer::handleNotFound() const {
@@ -2226,6 +2229,16 @@ void CrossPointWebServer::handleGetSettings() const {
   // formatted into, so the row was dropped and the web page had no Timezone setting.
   auto sendEntry = [&]() { JsonText::write(doc, out.nextEntry()); };
 
+  // Where the page puts a row. The names it shows are in the reader's language, so the English ones go beside them:
+  // the page finds its explanations and names its panels (/settings#controls) by those.
+  auto setPlace = [&doc](const StrId category, const StrId subcategory) {
+    const bool inSection = subcategory != StrId::STR_NONE_OPT;
+    doc["category"] = I18N.get(category);
+    doc["categoryEn"] = I18n::english(category);
+    doc["subcategory"] = inSection ? I18N.get(subcategory) : "";
+    doc["subcategoryEn"] = inSection ? I18n::english(subcategory) : "";
+  };
+
   // Rows are visited one at a time (forEachSetting()), never held as a list: the whole list is
   // one 11.5 KB block, and this runs while Wi-Fi holds most of the heap.
   forEachSetting([&](const SettingInfo& s) {
@@ -2234,8 +2247,7 @@ void CrossPointWebServer::handleGetSettings() const {
     doc.clear();
     doc["key"] = s.key;
     doc["name"] = I18N.get(s.nameId);
-    doc["category"] = I18N.get(s.category);
-    doc["subcategory"] = s.subcategory != StrId::STR_NONE_OPT ? I18N.get(s.subcategory) : "";
+    setPlace(s.category, s.subcategory);
     doc["submenu"] = s.submenu != StrId::STR_NONE_OPT ? I18N.get(s.submenu) : "";
 
     switch (s.type) {
@@ -2318,13 +2330,12 @@ void CrossPointWebServer::handleGetSettings() const {
   });
 
   // Expose sleepTimeoutMinutes and refreshFrequencyPages as VALUE entries.
-  auto appendValueSetting = [&](const char* key, const char* name, const char* category, const char* subcategory,
+  auto appendValueSetting = [&](const char* key, const StrId name, const StrId category, const StrId subcategory,
                                 int value, int min, int max, int step) {
     doc.clear();
     doc["key"] = key;
-    doc["name"] = name;
-    doc["category"] = category;
-    doc["subcategory"] = subcategory;
+    doc["name"] = I18N.get(name);
+    setPlace(category, subcategory);
     doc["submenu"] = "";
     doc["type"] = "value";
     doc["value"] = value;
@@ -2333,10 +2344,10 @@ void CrossPointWebServer::handleGetSettings() const {
     doc["step"] = step;
     sendEntry();
   };
-  appendValueSetting("sleepTimeoutMinutes", I18N.get(StrId::STR_TIME_TO_SLEEP), I18N.get(StrId::STR_CAT_DISPLAY), "",
+  appendValueSetting("sleepTimeoutMinutes", StrId::STR_TIME_TO_SLEEP, StrId::STR_CAT_DISPLAY, StrId::STR_NONE_OPT,
                      SETTINGS.sleepTimeoutMinutes, 0, 60, 1);
-  appendValueSetting("refreshFrequencyPages", I18N.get(StrId::STR_REFRESH_FREQ), I18N.get(StrId::STR_CAT_DISPLAY),
-                     I18N.get(StrId::STR_MENU_DISP_REFRESH), SETTINGS.refreshFrequencyPages, 0, 60, 1);
+  appendValueSetting("refreshFrequencyPages", StrId::STR_REFRESH_FREQ, StrId::STR_CAT_DISPLAY,
+                     StrId::STR_MENU_DISP_REFRESH, SETTINGS.refreshFrequencyPages, 0, 60, 1);
 
   out.finish();
   LOG_WEB_MEM("settings_exit");

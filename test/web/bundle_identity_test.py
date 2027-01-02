@@ -5,10 +5,12 @@ web_bundle::PAGES_ID and DIGEST in the generated header:
   - another CROSSPOINT_VERSION, even for a page that carries %%VERSION%%: identical;
   - CRLF line endings in a bundled text file: identical;
   - an edited page, or another WEB_API_VERSION: PAGES_ID differs;
+  - an edited translation of the pages' texts: PAGES_ID differs, and only what the language has ships;
   - a build with terser available differs in DIGEST at most, never in PAGES_ID.
 Needs `pip install zopfli`. Usage: python test/web/bundle_identity_test.py
 """
 
+import gzip
 import os
 import re
 import shutil
@@ -25,7 +27,9 @@ def make_project(dest):
     os.makedirs(dest)
     shutil.copy(os.path.join(ROOT, "platformio.ini"), dest)
     os.makedirs(os.path.join(dest, "scripts"))
-    shutil.copy(os.path.join(ROOT, "scripts", "build_html.py"), os.path.join(dest, "scripts"))
+    for script in ("build_html.py", "web_texts.py"):
+        shutil.copy(os.path.join(ROOT, "scripts", script), os.path.join(dest, "scripts"))
+    shutil.copytree(os.path.join(ROOT, "lib", "I18n", "translations"), os.path.join(dest, "lib", "I18n", "translations"))
     shutil.copytree(os.path.join(ROOT, "src", "network", "html"), os.path.join(dest, "src", "network", "html"))
     for sub in ("dist", "js"):
         shutil.copytree(os.path.join(ROOT, "tools", "ftwasm", sub), os.path.join(dest, "tools", "ftwasm", sub))
@@ -103,11 +107,21 @@ def main():
         c = build(p, "2.40-dev+one")
         check(c[0] != a[0] and c[1] != a[1], "an edited page changes PAGES_ID and DIGEST")
 
+        # So does a changed translation. An emptied one leaves the file, and the page shows English.
+        german = os.path.join(p, "src", "network", "html", "texts", "german.json")
+        edit(page, lambda s: s.replace("<p>changed</p>", "", 1).replace("<!-- x -->", "", 1))
+        edit(german, lambda s: s.replace('"Dateiverwaltung"', '""', 1))
+        g = build(p, "2.40-dev+one")
+        check(g[0] != a[0] and g[1] != a[1], "an edited translation changes PAGES_ID and DIGEST")
+        with gzip.open(os.path.join(p, ".pio", "web-cache", "texts-de.js.gz"), "rt", encoding="utf-8") as f:
+            shipped = f.read()
+        check('"Settings":"Einstellungen"' in shipped and '"File Manager":' not in shipped, "a text without a translation does not ship")
+        edit(german, lambda s: s.replace('"File Manager": ""', '"File Manager": "Dateiverwaltung"', 1))
+
         # A changed WEB_API_VERSION changes PAGES_ID, not the bytes.
         script = os.path.join(p, "scripts", "build_html.py")
-        edit(page, lambda s: s.replace("<p>changed</p>", "", 1).replace("<!-- x -->", "", 1))
         base = build(p, "2.40-dev+one")
-        check(base == a, "reverting the page restores the identity")
+        check(base == a, "reverting the page and the translation restores the identity")
         edit(script, lambda s: re.sub(r"WEB_API_VERSION = (\d+)", lambda m: f"WEB_API_VERSION = {int(m.group(1)) + 1}", s, count=1))
         d = build(p, "2.40-dev+one")
         check(d[0] != a[0] and d[1] == a[1], "another WEB_API_VERSION changes PAGES_ID only")

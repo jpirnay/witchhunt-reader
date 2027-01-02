@@ -50,6 +50,15 @@ namespace {
 constexpr uint32_t kObjectCodepoint = 0xFFFC;
 constexpr char kObjectText[] = "\xEF\xBF\xBC";
 
+// Set above or below the line beside the text it belongs to: a note's number, an exponent, an index.
+constexpr bool isShifted(const EpdFontFamily::Style style) {
+  return (style & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0;
+}
+
+// A superscript or subscript the CJK rules would cut at no more places than this is a mark (注四, [注12]) and is set
+// whole. A longer one is text, as the note itself shown after its number, and breaks as text does.
+constexpr size_t kMarkCjkBreaks = 3;
+
 // The parts of an inter-word space, remembered for one layout pass (wordGapBefore()). Every line break and every
 // extracted line asks for the same gaps again, and getSpaceAdvance() looked up the font, the space glyph and its
 // kerning with both neighbours each time: 7% of a Latin chapter's build on the X3 (2026-11-09 profile). The parts are
@@ -868,7 +877,9 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   std::vector<Cut> cuts;
   const size_t fontEdges = fontRuns.empty() ? 0 : fontRuns.size() - 1;
   cuts.reserve(cjkBreaks.size() + markEdges.size() + dashBreaks.size() + fontEdges);
-  for (const size_t at : cjkBreaks) cuts.push_back({at, TokenBoundary::Boundary{false, true}});
+  const bool shifted = isShifted(combinedStyle);
+  const bool wholeMark = shifted && cjkBreaks.size() <= kMarkCjkBreaks;
+  for (const size_t at : cjkBreaks) cuts.push_back({at, TokenBoundary::Boundary{wholeMark, !wholeMark}});
   for (const size_t at : markEdges) {
     if (std::find(cjkBreaks.begin(), cjkBreaks.end(), at) == cjkBreaks.end()) {
       cuts.push_back({at, TokenBoundary::Boundary{true, false}});
@@ -895,13 +906,17 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   TokenBoundary::Boundary boundary{attachToPrevious, false};
   // After a run of kept spaces: no gap of its own (the run is the space), and a line may end there.
   if (!attachToPrevious && !words.empty() && isKeptSpaceRun(words.size() - 1)) boundary.noSpaceBefore = true;
-  // A glued " " is the parser's no-break space (U+00A0 / U+202F): no break on either side of it.
-  if (attachToPrevious && !words.empty() && words.back() != " " && word != " ") {
-    const uint32_t left = lastCodepointPastControls(words.back());
+  // A glued " " is the parser's no-break space (U+00A0 / U+202F): no break on either side of it. Nor is there one
+  // between a superscript or subscript and the text it stands on (CLREQ 6.1.2.3), in CJK text as in Latin: a note's
+  // number never starts a line.
+  const bool startsMark = shifted && !words.empty() && !isShifted(wordStyles.back());
+  if (attachToPrevious && !startsMark && !words.empty() && words.back() != " " && word != " ") {
+    const std::string& before = words[leftOfSeam(words.size(), shifted)];
+    const uint32_t left = lastCodepointPastControls(before);
     const uint32_t right = firstCodepointPastControls(word.c_str());
     if ((utf8IsCjkBreakable(left) || utf8IsCjkBreakable(right)) && CjkLineBreak::isGapBetween(left, right)) {
       boundary = TokenBoundary::Boundary{false, true};
-    } else if (mayBreakAfterDash(left, word.c_str()) && !isDashesOnly(words.back())) {
+    } else if (mayBreakAfterDash(left, word.c_str()) && !isDashesOnly(before)) {
       boundary = TokenBoundary::Boundary{true, true};
     }
   }
@@ -940,7 +955,7 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
 }
 
 void ParsedText::addInlineObject(const uint16_t id, const uint16_t width, const bool attachToPrevious,
-                                 const uint32_t visibleOffset, const bool yields) {
+                                 const uint32_t visibleOffset, const bool yields, const bool shifted) {
   if (wordGrowthRefused_) return;
   // Grown as the word vectors are, behind the same kind of check: a refused growth drops the object, as addWord drops
   // a word, and the parser aborts the parse at its next layout gate.
@@ -955,16 +970,17 @@ void ParsedText::addInlineObject(const uint16_t id, const uint16_t width, const 
   if (!reserveWords(1)) return;
   // Glued to text, an object stays glued, as a character of the word would: a glyph image inside a word must not let
   // the line end there. Beside CJK the seam is the breakable gap two CJK characters have (kinsoku decides), and between
-  // two objects (a run of emoji images) a line may end too. The word after an object is glued to it the same way:
-  // addWord reads U+FFFC as the neutral it is.
+  // two objects (a run of emoji images) a line may end too. A raised or lowered one (a note's icon) stays with the text
+  // it stands on, as a superscript word does. The word after an object is glued to it the same way: addWord reads
+  // U+FFFC as the neutral it is.
   TokenBoundary::Boundary boundary{attachToPrevious, false};
   // After a run of kept spaces: no gap of its own (the run is the space), and a line may end there, as addWord has it.
   if (!attachToPrevious && !words.empty() && isKeptSpaceRun(words.size() - 1)) boundary.noSpaceBefore = true;
   if (attachToPrevious && !words.empty() && words.back() != " ") {
     if (isObject(words.size() - 1)) {
       boundary = TokenBoundary::Boundary{false, true};
-    } else {
-      const uint32_t left = lastCodepointPastControls(words.back());
+    } else if (!shifted) {
+      const uint32_t left = lastCodepointPastControls(words[leftOfSeam(words.size(), false)]);
       if (utf8IsCjkBreakable(left) && CjkLineBreak::isGapBetween(left, kObjectCodepoint)) {
         boundary = TokenBoundary::Boundary{false, true};
       }
@@ -1159,6 +1175,13 @@ bool ParsedText::isKeptSpaceRun(const size_t i) const {
   return TokenBoundary::keepsSpaces(wordBoundaries[i]) && isSpaceRun(words[i]);
 }
 
+size_t ParsedText::leftOfSeam(const size_t j, const bool rightShifted) const {
+  if (rightShifted) return j - 1;
+  size_t i = j - 1;
+  while (i > 0 && isShifted(wordStyles[i]) && !TokenBoundary::hasSpace(wordBoundaries[i])) --i;
+  return isShifted(wordStyles[i]) ? j - 1 : i;
+}
+
 int ParsedText::cjkLatinGapBefore(const GfxRenderer& renderer, const int fontId, const size_t j) const {
   if (!typography_.cjkLatinGap) return 0;
   const TokenBoundary::Boundary& boundary = wordBoundaries[j];
@@ -1166,11 +1189,12 @@ int ParsedText::cjkLatinGapBefore(const GfxRenderer& renderer, const int fontId,
   // A combined word sets as one upright character, as unspaced CJK does: 一 stands for it, so it takes no gap beside
   // CJK, the only neighbour a combined run of Latin letters or digits meets across a CJK gap.
   constexpr uint32_t kIdeographOne = 0x4E00;
-  const uint32_t left = combines(j - 1) ? kIdeographOne : lastCodepoint(words[j - 1]);
+  const size_t i = leftOfSeam(j, isShifted(wordStyles[j]));
+  const uint32_t left = combines(i) ? kIdeographOne : lastCodepoint(words[i]);
   const uint32_t right = combines(j) ? kIdeographOne : firstCodepoint(words[j]);
   if (!CjkPunctuation::takesCjkLatinGap(left, right)) return 0;
   // The gap is a quarter of the CJK character's em, in its own face and size.
-  const size_t k = CjkPunctuation::isHanOrKana(left) ? j - 1 : j;
+  const size_t k = CjkPunctuation::isHanOrKana(left) ? i : j;
   const int em = cjkEm(renderer, wordFontId(k, fontId),
                        static_cast<EpdFontFamily::Style>(wordStyles[k] & EpdFontFamily::BOLD_ITALIC), wordScale(k));
   if (em <= 0) return 0;

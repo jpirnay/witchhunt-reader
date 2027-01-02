@@ -18,6 +18,10 @@ With --device, --record DIR also saves every JSON answer to a GET under DIR, in 
   python3 scripts/web_preview.py --device http://192.168.0.42
   python3 scripts/web_preview.py --mock web-mock            # then open http://localhost:8000/settings
 
+The pages are in English, whatever the reader is set to. --language german shows them in a language of
+src/network/html/texts, read anew at each page load, and --language pseudo puts every text that can be
+translated in brackets: what shows without them was forgotten.
+
 The WebSocket upload (port 81) is not passed through; the File Manager falls back to /upload.
 
 For headless screenshots, ?shot=<ms> on a page holds its load event that long (a hidden image the
@@ -35,6 +39,8 @@ import sys
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import web_texts
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HTML = os.path.join(ROOT, "src", "network", "html")
@@ -96,6 +102,18 @@ def render_page(file_name: str) -> bytes:
     return html.replace("%%CROSSPOINT%%", NAME).replace("%%VERSION%%", VERSION).encode("utf-8")
 
 
+def render_texts(name: str) -> str:
+    """/js/texts.js in the language `name`; empty for none, as the reader answers in English."""
+    if not name:
+        return ""
+    texts, languages, faults = web_texts.check(ROOT)
+    for fault in faults:
+        sys.stderr.write(f"  {fault}\n")
+    if name == "pseudo":
+        return web_texts.pseudo_script(texts)
+    return next((web_texts.language_script(one, texts) for one in languages if one.name == name), "")
+
+
 def before_last_body_end(page: bytes, insert: bytes) -> bytes:
     """Inserts before the page's closing body tag: the last one, since a page's scripts may hold the
     same text in a string (the File Manager's EPUB templates do)."""
@@ -107,6 +125,7 @@ class Handler(BaseHTTPRequestHandler):
     device = None  # urllib.parse.SplitResult of --device
     mock_dir = None
     record_dir = None
+    language = ""
 
     def log_message(self, fmt, *args):
         sys.stderr.write("%s %s\n" % (self.command, fmt % args))
@@ -142,6 +161,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and path == "/__delay":
             time.sleep(int(query.get("ms", ["1000"])[0]) / 1000)
             return self.send_body(200, PIXEL, "image/gif")
+        if self.command == "GET" and path == "/js/texts.js":
+            return self.send_body(200, render_texts(self.language).encode("utf-8"), "application/javascript")
         if self.command == "GET" and path.startswith("/js/"):
             name = os.path.basename(path)
             for folder in [os.path.join(HTML, "js")] + EXTRA_JS_DIRS:
@@ -212,14 +233,18 @@ def main() -> None:
     parser.add_argument("--device", help="base URL of a reader in File Transfer, e.g. http://192.168.0.42")
     parser.add_argument("--mock", help="folder of JSON answers, e.g. <folder>/api/settings.json")
     parser.add_argument("--record", help="with --device: save JSON answers to GET requests under this folder")
+    parser.add_argument("--language", default="", help="german, chinese_traditional, ... or pseudo; English without it")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
+    if args.language not in ("", "pseudo") and not os.path.isfile(web_texts.language_path(ROOT, args.language)):
+        parser.error(f"no {os.path.relpath(web_texts.language_path(ROOT, args.language), ROOT)}")
     if bool(args.device) == bool(args.mock):
         parser.error("give exactly one of --device and --mock")
     if args.device:
         Handler.device = urllib.parse.urlsplit(args.device if "://" in args.device else "http://" + args.device)
     Handler.mock_dir = args.mock
     Handler.record_dir = args.record
+    Handler.language = args.language
     print(f"Previewing {NAME} pages on http://localhost:{args.port}/ ("
           f"{'reader ' + args.device if args.device else 'mock ' + args.mock})")
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()

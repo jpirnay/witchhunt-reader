@@ -128,6 +128,10 @@ The Welcome page has a button for each part of the web interface. Every other pa
 entries along its top: **File Manager**, **Settings**, **Home Screen**, **Font Manager**, **Dictionaries**, **Reading
 Stats**, **Plugins**, **System Info** and **Diagnostics**. On a phone this bar scrolls sideways.
 
+The pages follow the language set on the reader, as far as they are translated. So far that is the Welcome page and
+this bar, in Chinese, Japanese, Russian and German, and the names of the settings, which come from the reader in every
+language. The rest is English. Corrections are welcome: see [Translators](translators.md).
+
 The round button at the right end of the bar switches between automatic colours (following your
 computer's or phone's light or dark setting), light and dark. Your browser remembers the choice.
 
@@ -333,7 +337,8 @@ chosen font offers; after you change the font and save, the list follows.
 
 The **search box** finds a setting in any category — press `/` anywhere on the page to focus it and
 `Escape` to clear it. You can also link straight to a panel (`/settings#<category>`, e.g.
-`/settings#controls`) or a search (`/settings?q=dictionary`):
+`/settings#controls`) or a search (`/settings?q=dictionary`). The category in such a link is its
+English name, whatever language the reader is set to:
 
 ![Searching the settings](images/web/settings-search.png)
 

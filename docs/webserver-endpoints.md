@@ -96,6 +96,10 @@ entry (for example `jszip.min.js`, `metadata-editor.js`, `txt-converter.js`, `mo
 `plugin-catalog.js`, `epub-fonts.js`, `font-converter.js`, and the FreeType/cpfont WASM helpers). Pages are
 not served under `/js/`. Any other path that WebDAV does not claim answers `404` with a plain-text body.
 
+`GET /js/texts.js` answers with the pages' texts in the language set on the reader, a script that sets
+`window.WEB_TEXTS` ([docs/i18n.md](i18n.md#the-web-interface)). It is empty for English and for a language the bundle
+has no texts for. Its `ETag` names the language as well, so that a browser asks again after the language was changed.
+
 Pages and scripts from the bundle carry `Cache-Control: no-cache` and the bundle's name as
 their `ETag`. A browser asks again before each use, sending `If-None-Match`, and gets a bodiless
 `304` while the same bundle is installed; after another one is installed, it gets the new file
@@ -660,16 +664,17 @@ hardware the board lacks, such as a front light or a touch panel, is left out.
 curl http://crosspoint.local/api/settings
 ```
 
-**Response (200 OK)**, abridged and with illustrative values:
+**Response (200 OK)**, abridged and with illustrative values, from a reader set to German:
 ```json
 [
-  {"key": "fontFamily", "name": "Font Family", "category": "Reader", "subcategory": "Reader Font",
-   "submenu": "Reader Font", "type": "enum", "value": 0, "options": ["Serif", "Noto Sans"]},
-  {"key": "fontSize", "name": "Font Size", "category": "Reader", "subcategory": "",
-   "submenu": "Reader Font", "type": "enum", "value": 1,
+  {"key": "fontFamily", "name": "Lese-Schriftfamilie", "category": "Lesen", "categoryEn": "Reader",
+   "subcategory": "Zeichensatz", "subcategoryEn": "Reader Font", "submenu": "Zeichensatz",
+   "type": "enum", "value": 0, "options": ["Serif", "Noto Sans"]},
+  {"key": "fontSize", "name": "Schriftgröße", "category": "Lesen", "categoryEn": "Reader",
+   "subcategory": "", "subcategoryEn": "", "submenu": "Zeichensatz", "type": "enum", "value": 1,
    "options": ["10pt", "12pt", "14pt", "16pt", "18pt", "20pt", "22pt", "24pt", "26pt"]},
-  {"key": "sleepTimeoutMinutes", "name": "Time to Sleep", "category": "Display", "subcategory": "",
-   "submenu": "", "type": "value", "value": 10, "min": 0, "max": 60, "step": 1}
+  {"key": "sleepTimeoutMinutes", "name": "Standby-Modus nach", "category": "Anzeige", "categoryEn": "Display",
+   "subcategory": "", "subcategoryEn": "", "submenu": "", "type": "value", "value": 10, "min": 0, "max": 60, "step": 1}
 ]
 ```
 
@@ -677,6 +682,7 @@ curl http://crosspoint.local/api/settings
 | -------------------------- | ------ | ----------------------------------------------------------------- |
 | `key`                      | string | Setting key; the name used by `POST /api/settings`                |
 | `name`, `category`, `subcategory`, `submenu` | string | Labels in the device language; the last two may be empty |
+| `categoryEn`, `subcategoryEn` | string | The same category and section by their English names, whatever the device language |
 | `type`                     | string | `toggle`, `enum`, `value` or `string`                             |
 | `value`                    | number or string | Current value. Toggles are `0` or `1`; enums are an index into `options` |
 | `options`                  | array  | `enum` only: option labels. For `fontFamily` this includes the families found on the SD card |
@@ -684,6 +690,10 @@ curl http://crosspoint.local/api/settings
 | `obfuscated`, `isSet`      | bool   | `string` only, for credentials: `value` is always `""`; `isSet` says whether one is stored |
 
 Actions without a key are not listed.
+
+Show the names in the device language and go by the English ones. The Settings page finds its explanations by them and
+names its panels after them, so `/settings#controls` opens Controls in every language. A row whose `categoryEn` is
+`None` belongs to no category; the page leaves it out.
 
 `fontSize` lists the sizes the selected family offers, read when the request is served
 (`SettingInfo::withDynamicOptions`). Its `value` is the position of the stored size in that

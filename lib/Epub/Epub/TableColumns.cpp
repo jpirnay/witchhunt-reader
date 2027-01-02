@@ -300,6 +300,7 @@ void TableColumnReader::onStart(void* self, const char* name, const char** atts)
   r.open(name, style.weight);
   if (style.wordsHidden && r.wordsSkippedAt_ == 0) r.wordsSkippedAt_ = r.level_;
   if (r.preAt_ == 0 && strcmp(name, "pre") == 0) r.preAt_ = r.level_;
+  if (r.shiftedAt_ == 0 && isOneOf(name, {"sup", "sub"})) r.shiftedAt_ = r.level_;
 }
 
 void TableColumnReader::onEnd(void* self, const char* name) {
@@ -325,6 +326,7 @@ void TableColumnReader::onEnd(void* self, const char* name) {
   r.close();
   if (r.level_ < r.wordsSkippedAt_) r.wordsSkippedAt_ = 0;
   if (r.level_ < r.preAt_) r.preAt_ = 0;
+  if (r.level_ < r.shiftedAt_) r.shiftedAt_ = 0;
 }
 
 void TableColumnReader::onEntity(void* self, const char* text, const int size) {
@@ -374,9 +376,21 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   constexpr uint32_t kNoBreakSpace = 0x00A0;
   constexpr uint32_t kSoftHyphen = 0x00AD;
   if (codepoint == kSoftHyphen || utf8IsDefaultIgnorable(codepoint)) return;
-  if (last_ != 0 && (CjkLineBreak::isGapBetween(last_, codepoint) ||
-                     (dashEnds_ && TokenBoundary::mayBreakAfterDash(last_, codepoint)))) {
-    if (cjkLatinGap_ && gaps_ < UINT8_MAX && CjkPunctuation::takesCjkLatinGap(last_, codepoint)) ++gaps_;
+  // A superscript or subscript stays with the text it stands on, and what follows it meets that text
+  // (ParsedText::leftOfSeam).
+  const bool shifted = shiftedAt_ != 0;
+  const bool startsMark = shifted && !lastShifted_ && last_ != 0;
+  if (last_ == 0) markStandsOn_ = 0;
+  if (startsMark) {
+    markStandsOn_ = last_;
+    measurePiece();  // for the character's em: its gaps are of that
+  }
+  const uint32_t left = lastShifted_ && !shifted && markStandsOn_ != 0 ? markStandsOn_ : last_;
+  lastShifted_ = shifted;
+  if (last_ != 0 && !startsMark &&
+      (CjkLineBreak::isGapBetween(left, codepoint) ||
+       (dashEnds_ && TokenBoundary::mayBreakAfterDash(left, codepoint)))) {
+    if (cjkLatinGap_ && gaps_ < UINT8_MAX && CjkPunctuation::takesCjkLatinGap(left, codepoint)) ++gaps_;
     endWord();
   }
   // A dash that opens a word stays on it.

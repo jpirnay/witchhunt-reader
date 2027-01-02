@@ -169,6 +169,8 @@ is not part of A3.
 - **In which books:** Chinese and Japanese profiles. KOReader also applies it to Korean and to CJK runs in any
   book; this design does not (my call, KLREQ does not ask for it).
 - **Not a break opportunity on its own:** A2's break rules decide where a line may end; the gap only adds width.
+- **Beside a note mark:** none between a superscript or subscript and the character it stands on. After the mark the
+  gap is the one that character has with what follows: none in 字¹字, a quarter em in iPhone¹手機.
 
 ### 5.5 The whole-em grid
 
@@ -290,6 +292,11 @@ Every word carries a boundary record (`TokenBoundary::Boundary`: continues, no s
 - **Tokens and kinsoku.**
   - A CJK word becomes one token per allowed break (`ParsedText::addWord`, `CjkLineBreak::breakByteOffsets`).
   - Kinsoku works by gluing tokens. The sets are upstream's plus crengine's defaults, plus the straight quotes (never broken next to CJK, UAX #14 LB19), U+00B7 and U+3000 (`CjkLineBreak::isNoLineStart` / `isNoLineEnd`).
+- **Note marks.** No line ends between a superscript or subscript and the text it stands on (CLREQ 6.1.2.3), nor inside
+  a short one (注四): `ParsedText::addWord` glues both. What follows the mark breaks as if it stood next to that text
+  (`ParsedText::leftOfSeam`). A raised inline image (a note's icon) is held the same way, and a table's columns are
+  measured by the same rule (`TableColumnReader::character`). Until section version 175 a digit at the seam was taken
+  for Latin text, and a note's number could start a line.
 - **Hyphens and kerning.** No hyphen and no kerning next to CJK (`Hyphenator`, `EpdFont::getKerning`).
 - **Korean.** Words stay whole, and split between syllables only at a line end with hyphenation on (`CjkLineBreak::hangulLineEndBreaks`).
 - **The parser** (`ChapterHtmlSlimParser`):
@@ -344,7 +351,8 @@ Every word carries a boundary record (`TokenBoundary::Boundary`: continues, no s
 - **Tests and books.**
   - `CjkPushIn` and `CjkLatinGap` in `test/cjk_layout/CjkTypographyTest.cpp`, both breakers; the minimums in `test/typography/`.
   - The rule checker lays every line out again from its dump, push-in included (`CjkRulesTest`, `LineLayout`): no line is wider than its text width, a line that shrank could not have kept its natural widths, and a line that was not pushed in holds the CJK–Latin gap exactly.
-  - Cases 17 (CJK–Latin boundaries) and 18 (a line that fits only pushed in) of `test_cjk_line_breaking.epub`.
+  - Cases 17 (CJK–Latin boundaries), 18 (a line that fits only pushed in) and 19 (note marks) of
+    `test_cjk_line_breaking.epub`.
 
 ### 11.5 Ruby (B1, #554)
 
@@ -401,3 +409,32 @@ Japanese, a Chinese and a Korean book at 1.5, 1.7 and 2.0 em against the old Nor
 
 Open follow-ups (lines that are not a block's in Book's style) are in
 [../future_work/cjk.md](../future_work/cjk.md), "Line spacing".
+
+### 11.9 The other style: Gothic beside Mincho
+
+A Japanese novel sets signs, letters, headings and speakers' names in Gothic (`font-family: sans-serif`) beside its
+Mincho text. The built-in Serif and Noto Sans stand for each other's generic family, but neither has CJK, and a family
+from the card had no such partner: the text was drawn in the body font.
+
+- **Which fonts.** Where the reader's font is one of the catalog's regional Noto CJK families, the other one of its
+  region draws the other generic family, if it is installed (`SdCardFontSystem::cjkCounterpart`,
+  `selectBookFamilies()`). No setting of its own: it belongs to Publisher Fonts' Accents and All Text, which already
+  decide whether a book's choice of font counts.
+- **Its place.** It takes the first accent place the book's own families leave, so loading, the section key and the
+  memory ladder (`limitBookAccents()`) treat it as an accent. It is left out where the book's own font draws the
+  body, or where the body itself asks for that style. A Backup Font that is the same family is loaded once.
+- **Not asked: whether the book uses it.** The CSS of the common Japanese templates always names both styles, so the
+  CSS cannot tell, and the cost of a family that draws nothing is small (below).
+
+Measured on an X3 (2027-01-02, Noto Serif JP 19 pt, portrait, vertical text, one run each), without the pairing
+(Publisher Fonts on Body Text) and with it (All Text):
+
+| Chapter | Layout without | Layout with | Free heap while reading |
+|---|---|---|---|
+| 12,000 characters, no Gothic | 4.35 s | 4.32 s | 46.5 KB, 45.0 KB |
+| the same, 10% in Gothic | 3.10 s | 4.03 s | 46.3 KB, 45.0 KB |
+| the same, 50% in Gothic | 3.08 s | 3.67 s | 46.3 KB, 45.0 KB |
+| a novel's chapter, 36,858 characters, 483 passages in Gothic | 30.7 s | 32.9 s | 41.6 KB, 40.6 KB |
+
+The extra time is the first use of each Gothic character; the chapters ran in the table's order, so the first one also
+paid for the Mincho characters. A page took as long to prepare with the pairing as without.

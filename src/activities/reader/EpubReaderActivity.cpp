@@ -4858,8 +4858,9 @@ static FontSizeLadder buildReaderFontSizeLadder(const int bodyFontId) {
 // the generic the book's body names: the reader's font stands for that). Monospace stays the reader's font: no
 // monospace face is built in. Each of the book's accent families is in it when it is loaded beside the body: a
 // built-in font, a TrueType reader font, or the book's own body family in All Text (not beside a .cpfont reader
-// font); one the glyph store had no room for is not.
-// Deterministic from the book's selection and the body font, as the ladder is from the body font.
+// font); one the glyph store had no room for is not. Beside a Noto CJK font from the card its other style is among
+// them, under the generic family it stands for (SdCardFontSystem::selectBookFamilies()). Deterministic from the book's
+// selection and the body font, as the ladder is from the body font.
 static void buildBookFontFamilies(BlockFontFamilies& families, const std::string& cachePath, const int bodyFontId,
                                   const uint8_t pointSize) {
   families = {};
