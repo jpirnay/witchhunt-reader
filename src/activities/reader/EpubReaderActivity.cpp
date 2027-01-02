@@ -870,6 +870,7 @@ void EpubReaderActivity::onEnter() {
     globalReadingSessionTracker().begin(KOReaderDocumentId::calculateFromFilename(bookPath), epub->getTitle(),
                                         epub->getAuthor());
   }
+  askReadingPace();
   // Bookmarks + recent-books overrides + the stats session. These are the loads a wake
   // shortcut would most plausibly skip or cache in RTC, so they get their own bucket.
   WakeTrace::mark(WakeTrace::Phase::StoresLoaded);
@@ -1121,6 +1122,8 @@ void EpubReaderActivity::loop() {
   // Periodic serial dump of background-work counters (DEBUG_BACKGROUND_WORK, defined at the top of
   // this file -- on in release builds too).
   serviceBackgroundDebugLog();
+
+  askReadingPace();  // the time left was switched on over the open book
 
   const bool leftRightSwapped = mirrorsLeftRight();
 
@@ -5135,6 +5138,9 @@ void EpubReaderActivity::pageTurn(bool isForwardTurn) {
   turnGapMs_ = static_cast<uint32_t>(askedMs - lastTurnAskedMs_);
   lastTurnAskedMs_ = askedMs;
 
+  // The page being left, for its reading time: the turn may leave its chapter file with it.
+  const uint32_t pageLeftBytes = showsTimeLeft() ? textBytesPerPage() : 0;
+
   // Cancel any pending deferred AA pass — it belongs to the page we're leaving.
   pendingGrayscale_ = {};
 
@@ -5216,6 +5222,7 @@ void EpubReaderActivity::pageTurn(bool isForwardTurn) {
     usePreRenderedBuffer = true;
     sessionPagesAdvanced++;
     globalReadingSessionTracker().onPageTurn();
+    timePageLeft(isForwardTurn, pageLeftBytes);
     lastPageTurnTime = millis();
     ReaderUtils::powerPanelForTurn();
     requestUpdate();
@@ -5236,6 +5243,7 @@ void EpubReaderActivity::pageTurn(bool isForwardTurn) {
 
   sessionPagesAdvanced++;
   globalReadingSessionTracker().onPageTurn();
+  timePageLeft(isForwardTurn, pageLeftBytes);
   // Page state advanced without using a pre-render. Drop any pre-render that was
   // scheduled for the page we just left: otherwise the coalesced render() would
   // classify as a PreRender pass and try to pre-render the *new* current page's
@@ -5280,6 +5288,7 @@ void EpubReaderActivity::jumpPages(const bool isForwardTurn, const int count, co
   // 2026-09-26: a double-click during a slow image-page render saved page 144 as the position
   // while the screen stayed on 134 until something else repainted it.
   pendingGrayscale_ = {};
+  pageTimed_ = false;
   int stepped = 0;
   while (stepped < count && stepPageStateLocked(isForwardTurn)) {
     ++stepped;
@@ -9101,7 +9110,7 @@ void EpubReaderActivity::renderStatusBar() const {
                     /*fillMargin=*/true, /*pageCountApproximate=*/chapter.approximate, syncIndicator,
                     /*lowMemory=*/memoryDegradedPage(currentSpineIndex, section->currentPage) ||
                         glyphStarvedPage(currentSpineIndex, section->currentPage),
-                    /*fillFromRight=*/pageProgressionRtl_.load());
+                    /*fillFromRight=*/pageProgressionRtl_.load(), timeLeft(bookProgress, chapter).c_str());
 
 #if DEBUG_BACKGROUND_WORK
   renderBackgroundDebugOverlay();
@@ -9117,6 +9126,59 @@ void EpubReaderActivity::renderStatusBar() const {
   } else {
     lastStatusBarClockMinute = -1;
   }
+}
+
+bool EpubReaderActivity::showsTimeLeft() {
+  return SETTINGS.statusBarTimeLeft == CrossPointSettings::STATUS_BAR_TIME_LEFT::CHAPTER_TIME_LEFT ||
+         SETTINGS.statusBarTimeLeft == CrossPointSettings::STATUS_BAR_TIME_LEFT::BOOK_TIME_LEFT;
+}
+
+void EpubReaderActivity::askReadingPace() {
+  if (paceAsked_ || !showsTimeLeft()) return;
+  paceAsked_ = true;
+  ReadingStatsStore::BookQuery query;
+  const std::string docId = KOReaderDocumentId::calculateFromFilename(epub->getPath());
+  if (READING_STATS.queryBook(docId, query) != ReadingStatsStore::ReadResult::Ok || !query.found) return;
+  // The book's own pace alone: another book's seconds per percent say nothing of one of another length.
+  const auto own = ReadingStatsStore::ownSecondsPerPercent(query.book.totalSeconds, query.book.progress);
+  if (!own.known()) return;
+  RenderLock lock(*this);
+  pace_.startFrom(own.seconds, static_cast<uint64_t>(epub->getBookSize()) * own.percents / 100);
+}
+
+uint32_t EpubReaderActivity::textBytesPerPage() const {
+  if (!section) return 0;
+  const int pages = shownPageCount();
+  if (pages <= 0 || currentSpineIndex >= epub->getSpineItemsCount()) return 0;
+  const size_t start = currentSpineIndex > 0 ? epub->getCumulativeSpineItemSize(currentSpineIndex - 1) : 0;
+  return static_cast<uint32_t>((epub->getCumulativeSpineItemSize(currentSpineIndex) - start) / pages);
+}
+
+void EpubReaderActivity::timePageLeft(const bool isForwardTurn, const uint32_t pageBytes) {
+  // Only a page the turn before this one showed has been on screen since then. One gone back to is read again, and was
+  // counted the first time.
+  if (pageTimed_ && isForwardTurn) {
+    pace_.pageRead(turnGapMs_, pageBytes, ReadingSessionTracker::limits().idleTimeThresholdSeconds * 1000);
+  }
+  pageTimed_ = true;
+}
+
+std::string EpubReaderActivity::timeLeft(const ProgressPpb bookProgress,
+                                         const ChapterPageSpan::Display& chapter) const {
+  if (!showsTimeLeft()) return {};
+  const uint32_t pageBytes = textBytesPerPage();
+  uint64_t bytes = 0;
+  if (SETTINGS.statusBarTimeLeft == CrossPointSettings::STATUS_BAR_TIME_LEFT::CHAPTER_TIME_LEFT) {
+    // The page on screen is still to be read, in both.
+    const uint64_t pagesLeft = std::max(1, chapter.total - chapter.page + 1);
+    const uint64_t chapterBytes = chapterSpan_.chapterBytes();
+    bytes = chapterBytes > 0 && chapter.total > 0 ? pagesLeft * chapterBytes / chapter.total : pagesLeft * pageBytes;
+  } else {
+    const auto bookBytes = static_cast<uint32_t>(epub->getBookSize());
+    bytes = static_cast<uint64_t>(bookBytes - bookProgress.partOf(bookBytes)) + pageBytes;
+  }
+  const uint32_t seconds = pace_.secondsFor(bytes);
+  return seconds > 0 ? BookProgressPresentation::formatTimeLeft(seconds) : std::string();
 }
 
 std::string EpubReaderActivity::printedPageLabelFor(const uint16_t page) const {
@@ -9738,6 +9800,7 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
   {
     RenderLock lock(*this);
     const bool pushed = savePosition && pushLinkOrigin();
+    pageTimed_ = false;
     navTarget = NavigationTarget::makeOfLink(hrefStr);
     // Only a fragment can lead back to an origin: a note's return link names the marker's id.
     navTarget.followedLink = pushed && navTarget.kind == NavigationTarget::Kind::Anchor;
@@ -9817,6 +9880,7 @@ void EpubReaderActivity::restoreSavedPosition() {
     const auto& pos = savedPositions[footnoteDepth];
     LOG_DBG("ERS", "Restoring position [%d]: spine %d, page %d, paragraph %d", footnoteDepth, pos.spineIndex,
             pos.pageNumber, pos.hasParagraph ? pos.paragraphIndex : -1);
+    pageTimed_ = false;
     currentSpineIndex = pos.spineIndex;
     // The saved page, not its paragraph: the chapter is normally still laid out as it was when the
     // link was followed, and then the page is exact (makeSavedPage, issue #604).

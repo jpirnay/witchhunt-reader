@@ -9,6 +9,7 @@
 #include <string>
 
 #include "CrossPointSettings.h"
+#include "components/StatusBarProgressText.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -17,6 +18,7 @@ const StrId progressBarNames[] = {StrId::STR_BOOK, StrId::STR_CHAPTER, StrId::ST
 const StrId progressBarThicknessNames[] = {StrId::STR_PROGRESS_BAR_THIN, StrId::STR_PROGRESS_BAR_MEDIUM,
                                            StrId::STR_PROGRESS_BAR_THICK};
 const StrId titleNames[] = {StrId::STR_BOOK, StrId::STR_CHAPTER, StrId::STR_HIDE};
+const StrId timeLeftNames[] = {StrId::STR_BOOK, StrId::STR_CHAPTER, StrId::STR_HIDE};
 const StrId statusItemsPositionNames[] = {StrId::STR_TOP, StrId::STR_BOTTOM};
 const StrId clockPositionNames[] = {StrId::STR_ALIGN_LEFT, StrId::STR_ALIGN_RIGHT};
 
@@ -51,6 +53,8 @@ const StatusBarItem statusBarItems[] = {
     toggleItem(StrId::STR_CHAPTER_PAGE_COUNT, &CrossPointSettings::statusBarChapterPageCount),
     toggleItem(StrId::STR_PRINTED_PAGE_NUMBER, &CrossPointSettings::statusBarPrintedPage),
     toggleItem(StrId::STR_BOOK_PROGRESS_PERCENTAGE, &CrossPointSettings::statusBarBookProgressPercentage),
+    enumItem(StrId::STR_READING_STATS_ETA, &CrossPointSettings::statusBarTimeLeft, timeLeftNames,
+             CrossPointSettings::STATUS_BAR_TIME_LEFT::HIDE_TIME_LEFT),
     enumItem(StrId::STR_TITLE, &CrossPointSettings::statusBarTitle, titleNames,
              CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE),
     toggleItem(StrId::STR_BATTERY, &CrossPointSettings::statusBarBattery),
@@ -116,7 +120,20 @@ void drawPreviewProgressBar(const GfxRenderer& renderer, const Rect& rect, const
 }
 
 void drawPreviewStatusItems(const GfxRenderer& renderer, const Rect& rect, const ThemeMetrics& metrics) {
-  const bool hasProgressText = SETTINGS.statusBarChapterPageCount || SETTINGS.statusBarBookProgressPercentage;
+  StatusBarProgressText::Parts progressParts;
+  progressParts.counter = SETTINGS.statusBarChapterPageCount;
+  progressParts.percentage = SETTINGS.statusBarBookProgressPercentage;
+  progressParts.page = 8;
+  progressParts.pageCount = 32;
+  progressParts.percent = 75;
+  if (SETTINGS.statusBarTimeLeft == CrossPointSettings::STATUS_BAR_TIME_LEFT::CHAPTER_TIME_LEFT) {
+    progressParts.timeLeft = "~25m";
+  } else if (SETTINGS.statusBarTimeLeft == CrossPointSettings::STATUS_BAR_TIME_LEFT::BOOK_TIME_LEFT) {
+    progressParts.timeLeft = "~2h 10m";
+  }
+  char progressStr[StatusBarProgressText::kMaxSize];
+  StatusBarProgressText::format(progressStr, sizeof(progressStr), progressParts);
+  const bool hasProgressText = progressStr[0] != '\0';
   const bool hasTitle = SETTINGS.statusBarTitle != CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE;
   const bool hasStatusItems = hasProgressText || hasTitle || SETTINGS.statusBarBattery ||
                               SETTINGS.statusBarPrintedPage || (SETTINGS.useClock && SETTINGS.statusBarClock);
@@ -164,15 +181,6 @@ void drawPreviewStatusItems(const GfxRenderer& renderer, const Rect& rect, const
   int progressTextWidth = 0;
   const int rightEdge = rect.x + rect.width - previewInnerMargin - 2;
   if (hasProgressText) {
-    char progressStr[32] = "";
-    if (SETTINGS.statusBarChapterPageCount && SETTINGS.statusBarBookProgressPercentage) {
-      snprintf(progressStr, sizeof(progressStr), "%d/%d  %d%%", 8, 32, 75);
-    } else if (SETTINGS.statusBarBookProgressPercentage) {
-      snprintf(progressStr, sizeof(progressStr), "%d%%", 75);
-    } else {
-      snprintf(progressStr, sizeof(progressStr), "%d/%d", 8, 32);
-    }
-
     const int progressStrWidth = renderer.getTextWidth(SMALL_FONT_ID, progressStr);
     progressTextWidth = progressStrWidth + printedLabelGap + printedLabelWidth;
     renderer.drawText(SMALL_FONT_ID, rightEdge - progressStrWidth, textY, progressStr);

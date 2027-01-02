@@ -1263,7 +1263,7 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
                               const int pageCount, std::string title, const int paddingBottom, const bool isStarred,
                               const std::string& printedPageLabel, const bool fillMargin,
                               const bool pageCountApproximate, const SyncIndicator syncIndicator, const bool lowMemory,
-                              const bool fillFromRight) const {
+                              const bool fillFromRight, const char* timeLeft) const {
   auto metrics = UITheme::getInstance().getMetrics();
   int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
   renderer.getOrientedViewableTRBL(&orientedMarginTop, &orientedMarginRight, &orientedMarginBottom,
@@ -1294,7 +1294,7 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
   drawEdgeProgressBar(SETTINGS.statusBarUpperProgressBar, SETTINGS.statusBarUpperProgressBarThickness, true);
   drawEdgeProgressBar(SETTINGS.statusBarLowerProgressBar, SETTINGS.statusBarLowerProgressBarThickness, false);
 
-  // Right-aligned device page counter / progress percentage.
+  // Right-aligned device page counter / progress percentage / time left.
   StatusBarProgressText::Parts progressParts;
   progressParts.counter = SETTINGS.statusBarChapterPageCount;
   progressParts.percentage = SETTINGS.statusBarBookProgressPercentage;
@@ -1302,7 +1302,8 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
   progressParts.pageCount = pageCount;
   progressParts.approximate = pageCountApproximate;
   progressParts.percent = bookProgress.percentHalfEven();  // a half to the even neighbour, as printf's "%.0f" rounds
-  char progressStr[32];
+  progressParts.timeLeft = timeLeft;
+  char progressStr[StatusBarProgressText::kMaxSize];
   StatusBarProgressText::format(progressStr, sizeof(progressStr), progressParts);
   const bool hasProgressText = progressStr[0] != '\0';
   const bool hasStatusItems = hasProgressText || SETTINGS.statusBarBattery || !title.empty() ||

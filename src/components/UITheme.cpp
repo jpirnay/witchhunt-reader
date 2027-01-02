@@ -239,11 +239,18 @@ int UITheme::getStatusBarItemsHeight() {
                   metrics.batteryHeight + (STATUS_BAR_ITEM_PADDING * 2) + STATUS_BAR_DESCENDER_CLEARANCE);
 }
 
+namespace {
+// Whether the settings ask for a line of status items at all.
+bool hasStatusItems() {
+  return SETTINGS.statusBarChapterPageCount || SETTINGS.statusBarBookProgressPercentage ||
+         SETTINGS.statusBarTimeLeft != CrossPointSettings::STATUS_BAR_TIME_LEFT::HIDE_TIME_LEFT ||
+         SETTINGS.statusBarTitle != CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE || SETTINGS.statusBarBattery ||
+         (SETTINGS.useClock && SETTINGS.statusBarClock);
+}
+}  // namespace
+
 int UITheme::getStatusBarTopHeight(const bool forceStatusItems) {
-  const bool showStatusItems = forceStatusItems || SETTINGS.statusBarChapterPageCount ||
-                               SETTINGS.statusBarBookProgressPercentage ||
-                               SETTINGS.statusBarTitle != CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE ||
-                               SETTINGS.statusBarBattery || (SETTINGS.useClock && SETTINGS.statusBarClock);
+  const bool showStatusItems = forceStatusItems || hasStatusItems();
   const uint8_t statusBarItemsPosition = normalizeStatusBarItemsPosition(SETTINGS.statusBarItemsPosition);
   const bool statusItemsAtTop =
       statusBarItemsPosition == CrossPointSettings::STATUS_BAR_ITEMS_POSITION::STATUS_BAR_ITEMS_TOP;
@@ -253,10 +260,7 @@ int UITheme::getStatusBarTopHeight(const bool forceStatusItems) {
 }
 
 int UITheme::getStatusBarBottomHeight(const bool forceStatusItems) {
-  const bool showStatusItems = forceStatusItems || SETTINGS.statusBarChapterPageCount ||
-                               SETTINGS.statusBarBookProgressPercentage ||
-                               SETTINGS.statusBarTitle != CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE ||
-                               SETTINGS.statusBarBattery || (SETTINGS.useClock && SETTINGS.statusBarClock);
+  const bool showStatusItems = forceStatusItems || hasStatusItems();
   const uint8_t statusBarItemsPosition = normalizeStatusBarItemsPosition(SETTINGS.statusBarItemsPosition);
   const bool statusItemsAtBottom =
       statusBarItemsPosition == CrossPointSettings::STATUS_BAR_ITEMS_POSITION::STATUS_BAR_ITEMS_BOTTOM;
