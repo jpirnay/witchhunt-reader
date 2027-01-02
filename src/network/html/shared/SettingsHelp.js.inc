@@ -1,8 +1,8 @@
 // One-line explanations for the Settings page, in English: the setting names come from the
 // reader in its own language, these do not. Written from USER_GUIDE.md and, where the guide says
 // nothing, from the code. Keyed by the setting's JSON key; categories and sections by their English
-// name, matched without regard to case. A setting missing here simply shows no explanation, so a new
-// setting needs a line added here too.
+// name (categoryEn and subcategoryEn of GET /api/settings), matched without regard to case. A setting
+// missing here simply shows no explanation, so a new setting needs a line added here too.
 const SETTINGS_HELP = {
   "categories": {
     "Display": "Sleep screen, themes, Home screen entries, screen refresh and the reading light.",

@@ -54,6 +54,11 @@ I18n& I18n::getInstance() {
   return instance;
 }
 
+const char* I18n::english(const StrId id) {
+  const auto index = static_cast<size_t>(id);
+  return index < static_cast<size_t>(StrId::_COUNT) ? STRINGS_EN_DATA + OFFSETS_EN[index] : "???";
+}
+
 const char* I18n::get(StrId id) const {
   const auto index = static_cast<size_t>(id);
   if (index >= static_cast<size_t>(StrId::_COUNT)) {
@@ -63,13 +68,13 @@ const char* I18n::get(StrId id) const {
   // Card mode: the string read from the card the first time a key is asked for; English until it can be.
   if (_card) {
     if (const char* s = _card->strings.get(static_cast<uint16_t>(index))) return s;
-    return STRINGS_EN_DATA + OFFSETS_EN[index];
+    return english(id);
   }
 
   // FALLBACK: the language pack has no string for this key, so it reads as English. English itself
   // never carries the flag.
   const uint16_t off = _active.offsets[index];
-  if (off & FlashLangPartition::FALLBACK) return STRINGS_EN_DATA + OFFSETS_EN[index];
+  if (off & FlashLangPartition::FALLBACK) return english(id);
   return _active.data + off;
 }
 
