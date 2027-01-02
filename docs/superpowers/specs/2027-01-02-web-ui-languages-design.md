@@ -1,8 +1,7 @@
 # The web interface in the reader's language: design
 
-Issue #1546 (notoriouslab). Read from the code on master 8f60f6466. Nothing here is built. The page script below was
-tried on the start page in Firefox (Traditional Chinese and English) and in Node (Polish plurals). No reader has run
-any of it.
+Issue #1546 (notoriouslab). Written against master 8f60f6466. Step 1 is built; the steps after it are open. How to
+write and translate web texts is in `docs/i18n.md`, "The web interface".
 
 ## Intent
 
@@ -44,9 +43,11 @@ in the browser, and the firmware only sends one more file.
 a fully translated language comes to 28 to 39 KB compressed. The two Chinese ones add about 11 %. All 31 would add
 about 1 MB and triple the download for everyone. Hence two rules:
 
-1. **A language goes in when someone who reads it has written or checked it.** No machine translation to fill the list:
-   the common browsers can translate an English page themselves.
-2. **At about 200 KB of texts (six languages), they move to a release file of their own**, from which the reader takes
+1. **Start with languages whose readers can correct them** (decided 2027-01-02): Simplified and Traditional Chinese,
+   Japanese, Russian and German. Their first versions are machine translations with the words of the reader's own menus.
+   Once every page is translated, these five come to about 170 KB, a third more than today's bundle. For other
+   languages, the common browsers can translate an English page themselves.
+2. **At about 200 KB of texts, they move to a release file of their own**, from which the reader takes
    only its language. Pages and translations stay as they are, because the pages ask for `/js/texts.js` and do not know
    where it comes from.
 
@@ -68,7 +69,7 @@ toast(tl('Could not save: {error}', { error: e.message }), true);
 
 The price is that a corrected typo in an English text drops its translations. The tool below helps to carry them over.
 
-If one English word needs two translations ("Open" as a verb and as a state), reword one of them in English.
+If one English word needs two translations ("Light", the colour mode and the lamp), reword one of them in English.
 
 ## How it works
 
@@ -94,74 +95,36 @@ adds it to the bundle and to `PAGES_ID`. It leaves out empty entries and texts t
 **3. The server.** `GET /js/texts.js` answers with the file of the language set on the reader
 (`I18N.getLanguageCode(I18N.getLanguage())`). For English, or a language without a file, the answer is an empty script.
 
-The ETag needs the language in it. Today one ETag, the pages' identity, stands for every file
-(`src/network/WebAssets.cpp:185`). Left like that, a browser would be told "not changed" after the reader's language was
-switched, and keep the old one.
+The ETag names the language as well. For every other file it is the pages' identity alone. With only that, a browser
+would be told "not changed" after the reader's language was switched, and keep the old one.
 
-**4. The pages.** Each page except setup includes `shared/Texts.html.inc` in its head, before any other script:
-
-```html
-<script src="/js/texts.js"></script>
-<script>
-  const TEXTS = window.WEB_TEXTS || { lang: '', texts: {} };
-  function fillText(text, values) {
-    return text.replace(/\{(\w+)\}/g, (hole, name) => (values && name in values ? values[name] : hole));
-  }
-  // The text in the reader's language, or the English one it was asked for.
-  function tl(english, values) { return fillText(TEXTS.texts[english] || english, values); }
-  // The same for a number: tln(3, '{n} file', '{n} files'). Filed under the second text.
-  function tln(n, one, other, values) {
-    const forms = TEXTS.texts[other];
-    const text = forms ? forms[new Intl.PluralRules(TEXTS.lang).select(n)] || forms.other : n === 1 ? one : other;
-    return fillText(text, { n, ...values });
-  }
-  if (TEXTS.lang) {
-    document.documentElement.lang = TEXTS.lang;
-    document.addEventListener('DOMContentLoaded', () => {
-      for (const node of document.querySelectorAll('[data-tl]')) {
-        const as = node.children.length ? 'innerHTML' : 'textContent';
-        const text = TEXTS.texts[node[as].replace(/\s+/g, ' ').trim()];
-        if (text) node[as] = text;
-        for (const name of ['title', 'placeholder', 'aria-label', 'alt']) {
-          if (node.hasAttribute(name)) node.setAttribute(name, tl(node.getAttribute(name)));
-        }
-      }
-    });
-  }
-</script>
-```
+**4. The pages.** Each page except setup includes `shared/Texts.html.inc` in its head, before the scripts that show
+texts. It loads `/js/texts.js` and defines `tl()` for a text, `tln()` for one with a number, and `translateMarked()`,
+which puts the translations into the elements marked with `data-tl` once the page is there. The navigation bar calls it
+itself, before the bar is first drawn.
 
 The texts load before the page's own scripts run, so `tl()` works everywhere, also in a constant at the top of a
 script. If the file does not arrive, the page is in English. The name is `tl` because the pages already use `t` for
 local variables in about 175 places, and `tr` for table rows.
 
+A page says it is in the reader's language (`lang` on the `html` element) only when all of its texts are marked, which
+it declares with `data-tl-page`. Until then only the translated elements say so. Otherwise a browser would take a mostly
+English page for a Chinese one and not offer to translate it.
+
 `/api/status` does not have to report the language: the server picks the file.
-
-## Rules for the texts
-
-- **Whole sentences with places to fill**, never pieces joined with `+`. Other languages order words differently.
-  `'Could not save: ' + e.message` becomes `tl('Could not save: {error}', { error: e.message })`.
-- **A sentence with a link or bold text** gets `data-tl` on the element around it. The translation keeps the same tags
-  and may move them.
-- **Values put into HTML are escaped as today**: `tl('Delete {name}?', { name: escapeHtml(name) })`.
-- **Only literal texts** in `tl()` and `tln()`, so that the tool finds them. `SettingsHelp.js.inc` is the one table it
-  reads as a whole.
-- **Dates and numbers** use `TEXTS.lang || undefined` as their locale: the page's language, or the browser's as today.
 
 ## The tool and the checks
 
-`scripts/web_texts.py` collects every text from the pages and scripts.
+`scripts/web_texts.py` collects every text from the pages and scripts, brings a language file up to date (`--update`)
+and checks them all (`--check`, in CI and in every build). The check fails on what would show wrong, never on a missing
+translation. `web_preview.py --language pseudo` puts every text that can be translated in brackets; whatever shows
+without them was forgotten. `test/web/web_texts_test.mjs` compares the texts the tool finds with those a browser would
+look up, on every page.
 
-- `--update chinese_traditional` adds new texts to the file with an empty translation and moves unused ones to its end.
-  Where a new text closely resembles an unused one, it prints the pair, so that a translation can be carried over.
-- `--check` runs in CI. It **fails** on real faults: a missing or unknown `{place}`, changed tags, `<`, `>`, `&` or `"`
-  in a translation whose English has none, a missing plural form. It only **reports** how many texts each language lacks.
+Two things the next steps need:
 
-A test in `test/web` loads every converted page with a made-up language that puts each text in brackets, and fails when
-a marked text stays without them. `scripts/web_preview.py --language pseudo` shows the same in a browser: whatever has
-no brackets was forgotten. With `--language chinese_traditional`, a translator sees their work without a firmware build.
-
-Tests that run a page's functions on their own also need the script above once those functions call `tl()`.
+- `SettingsHelp.js.inc` is a table of texts. The tool has to read it as a whole, because `tl()` takes only literals.
+- Dates and numbers should use `TEXTS.lang || undefined` as their locale: the page's language, or the browser's as today.
 
 ## Steps
 
@@ -170,9 +133,11 @@ Each step is a PR of its own and leaves the pages working.
 0. **A fault that is there today.** In any language but English, the Settings page shows no explanations for its
    categories and sections, and links like `/settings#controls` do not work. The page looks them up by their English
    name, but the reader sends the translated one (`SettingsPage.html:385`, `:410`, `:598`;
-   `CrossPointWebServer.cpp:2237`). `/api/settings` should also send the English names. Step 2 needs this.
-1. **The mechanism**: build, server, page script, tool and checks, with the navigation bar, the page header and the
-   start page, in Traditional and Simplified Chinese. `docs/i18n.md` and `.skills/SKILL.md` get the rules for new texts.
+   `CrossPointWebServer.cpp:2237`). `/api/settings` should also send the English names. Step 2 needs this. It is a fix
+   of its own.
+1. **The mechanism. Built**: build, server, page script, tool and checks, with the navigation bar, the colour mode
+   switch and the start page, in the five languages. The bar now goes on in a second row where its links do not fit: in
+   German and Russian the last ones were cut off.
 2. **Settings**: the 181 explanations and the page's own texts.
 3. **The smaller pages**, one PR each: Reading Stats, System Info, Diagnostics, Plugins, Font Manager, Home Screen,
    Dictionaries.

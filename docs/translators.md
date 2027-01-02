@@ -21,6 +21,11 @@ crosspoint-reader translation to start from. No native speaker has reviewed them
 translations that most need one. A change to the Chinese, Japanese or Korean one may need its UI
 fonts regenerated (see [i18n.md](i18n.md#chinese-japanese-and-korean)).
 
+The web interface has its own texts, in `src/network/html/texts/`. So far these are first versions in Chinese
+(Simplified and Traditional), Japanese, Russian and German, machine-translated with the words the reader's menus use.
+No native speaker has reviewed them yet. To correct one, see
+[Correcting a translation](i18n.md#correcting-a-translation).
+
 ## Contributing
 
 If you'd like to add your name to this list, please open a PR adding yourself and your Github link. Thank you!

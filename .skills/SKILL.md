@@ -266,7 +266,10 @@ Never edit these by hand; edit the source. The i18n and web outputs are gitignor
   ship as an SD bundle `web-<hash>.bin`. Build pages from the shared components. Preview without a
   firmware build: `python3 scripts/web_preview.py --device http://<ip>` or `--mock <dir>`. Never write a
   tag name such as `<style>` inside a comment, because the minifier takes it for a real tag. Script
-  tests: `node test/web/<name>_test.mjs <deps dir>` (see the `web-tests` CI job).
+  tests: `node test/web/<name>_test.mjs <deps dir>` (see the `web-tests` CI job). A text a page shows is marked for
+  translation: `data-tl` on its element, `tl('...')`/`tln()` in a script, whole sentences with `{places}`. The English
+  text is the key into `src/network/html/texts/<language>.json`; nothing else is needed for a new one
+  (`docs/i18n.md`, "The web interface"; `scripts/web_texts.py --check`).
 - **Fonts**: IDs in `src/fontIds.h` are 32-bit hashes. Store them as `int`/`int32_t`; a truncated ID
   draws nothing and raises no error.
 - TLS roots: `scripts/gen_roots.py` → `CrossPointRoots.h`. Plugin catalog:

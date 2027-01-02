@@ -112,6 +112,9 @@ damaged set heals itself through the setup page.
 - `/` is the Welcome page when installed and the setup page otherwise, served `no-cache`, and the
   setup page itself `no-store`: whichever one a browser kept would otherwise outlive the switch.
 - `/js/jszip.min.js` answers `404` instead of redirecting, since it is a script.
+- `/js/texts.js` is the one address with several files behind it, `texts-<code>.js.gz` for the reader's language
+  (`serveTexts()`), so its ETag is `PAGES_ID` and the language. With `PAGES_ID` alone a browser would be told to keep
+  the old language's texts after a switch.
 
 ### The setup page
 
