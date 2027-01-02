@@ -57,6 +57,22 @@ struct DumpLine {
   int y = 0;
 };
 
+bool isShifted(const DumpWord& word) { return (word.style & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0; }
+
+// Whether word k is a <sup> or <sub> that opens right after the text before it. The dump does not tell a source space
+// there, which is wider than any seam.
+bool opensMark(const DumpLine& line, const size_t k) {
+  return k > 0 && isShifted(line.words[k]) && !isShifted(line.words[k - 1]);
+}
+
+// The word that word k (k > 0) meets: the one before it, or the text a mark there stands on.
+size_t leftOfSeam(const DumpLine& line, const size_t k) {
+  if (isShifted(line.words[k])) return k - 1;
+  size_t i = k - 1;
+  while (i > 0 && isShifted(line.words[i])) --i;
+  return isShifted(line.words[i]) ? k - 1 : i;
+}
+
 uint32_t firstCodepoint(const std::string& text) {
   const auto* p = reinterpret_cast<const unsigned char*>(text.c_str());
   return utf8NextCodepoint(&p);
@@ -188,14 +204,15 @@ class LineLayout {
     gap_.assign(count, Gap::Dumped);
     quarter_.assign(count, 0);
     for (size_t k = 1; k < count; ++k) {
-      const uint32_t left = lastCodepoint(line_.words[k - 1].text);
+      const size_t meets = leftOfSeam(line_, k);
+      const uint32_t left = lastCodepoint(line_.words[meets].text);
       const uint32_t right = firstCodepoint(line_.words[k].text);
-      if (utf8IsUnspacedCjk(left) && utf8IsUnspacedCjk(right)) {
+      if ((utf8IsUnspacedCjk(left) && utf8IsUnspacedCjk(right)) || (utf8IsUnspacedCjk(left) && opensMark(line_, k))) {
         gap_[k] = Gap::None;
       } else if (profile.cjkLatinGap && CjkPunctuation::takesCjkLatinGap(left, right)) {
         // A distance of the space advance or more is the source's own space, which stays as it is.
         const int distance = line_.words[k].x - line_.words[k - 1].x - natural_[k - 1];
-        const int em = this->em(CjkPunctuation::isHanOrKana(left) ? k - 1 : k);
+        const int em = this->em(CjkPunctuation::isHanOrKana(left) ? meets : k);
         if (distance < space_ && em > 0) {
           gap_[k] = Gap::Quarter;
           quarter_[k] = (em * CjkPunctuation::kCjkLatinGap + 4) / 8;
@@ -573,6 +590,21 @@ TEST_P(CjkRules, NoHyphenAfterCjkText) {
   }
 }
 
+// A note's number stays with the text it marks: no line starts with a superscript or subscript the layout broke off.
+TEST_P(CjkRules, NoLineStartsWithAMark) {
+  size_t marks = 0;
+  for (size_t i = 1; i < lines.size(); ++i) {
+    const DumpLine& line = lines[i];
+    for (size_t k = 1; k < line.words.size(); ++k) marks += opensMark(line, k) ? 1 : 0;
+    if (!line.followsLine || line.words.empty() || lines[i - 1].words.empty()) continue;
+    EXPECT_FALSE(isShifted(line.words.front()) && !isShifted(lines[i - 1].words.back()))
+        << "line starts with a mark: " << lineText(line) << " after: " << lineText(lines[i - 1]);
+  }
+  if (fs::path(GetParam().epub).stem().string() == "test_cjk_line_breaking") {
+    EXPECT_EQ(marks, 15u) << "the marks of the book's last case";
+  }
+}
+
 // Every line sits where ParsedText's rules, restated, put it: each CJK mark at its table width, each CJK-Latin gap at
 // a quarter em, and on a line that would not fit, push-in taking the line-edge marks, then the other marks, then the
 // gaps, exactly as much as the line needs (spec 5.2-5.4). No line is wider than its text width, and a line that shrank
@@ -581,11 +613,12 @@ TEST_P(CjkRules, NoHyphenAfterCjkText) {
 TEST_P(CjkRules, LinesSitWhereTheirWidthsPutThem) {
   size_t checked = 0;
   size_t restated = 0;        // lines that could be laid out again: no ruby, not a table cell
-  bool inPushInCase = false;  // past the heading of the push-in case, the book's last
+  bool inPushInCase = false;  // between the heading of the push-in case and the next one
   int pushInCaseNeed = -1;    // the push-in of that case's line with 、
   for (const auto& line : lines) {
     if (line.words.empty()) continue;
     if (line.words.size() == 3 && line.words[0].text == "18." && line.words[1].text == "push-") inPushInCase = true;
+    if (line.words[0].text == "19.") inPushInCase = false;
     if (line.rubies.empty() && !line.cell) ++restated;
     const LineLayout layout(renderer, line, profile);
     if ((line.align == kAlignLeft || line.align == kAlignRight) && line.rubies.empty()) {
@@ -634,7 +667,8 @@ TEST_P(CjkRules, CjkLatinGapsSitWhereTheSpecPutsThem) {
       pushedIn = need != 0;
     }
     for (size_t k = 0; k + 1 < line.words.size(); ++k) {
-      const uint32_t left = lastCodepoint(line.words[k].text);
+      const size_t meets = leftOfSeam(line, k + 1);
+      const uint32_t left = lastCodepoint(line.words[meets].text);
       const uint32_t right = firstCodepoint(line.words[k + 1].text);
       if (!CjkPunctuation::takesCjkLatinGap(left, right)) continue;
       // The base of a ruby group is widened and drawn into its share: its x says nothing about the gap.
@@ -642,7 +676,11 @@ TEST_P(CjkRules, CjkLatinGapsSitWhereTheSpecPutsThem) {
       const int gap = line.words[k + 1].x - line.words[k].x - wordWidth(line, line.words[k]);
       if (gap >= space) continue;  // the source's own space
       ++checked;
-      DumpWord one = line.words[CjkPunctuation::isHanOrKana(left) ? k : k + 1];
+      if (opensMark(line, k + 1)) {
+        EXPECT_EQ(gap, 0) << "a mark off its text in: " << lineText(line);
+        continue;
+      }
+      DumpWord one = line.words[CjkPunctuation::isHanOrKana(left) ? meets : k + 1];
       one.text = "\xE4\xB8\x80";  // 一, in the CJK token's style and size
       const int em = wordWidth(line, one);
       const int quarter = (em * CjkPunctuation::kCjkLatinGap + 4) / 8;

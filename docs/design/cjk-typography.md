@@ -169,6 +169,8 @@ is not part of A3.
 - **In which books:** Chinese and Japanese profiles. KOReader also applies it to Korean and to CJK runs in any
   book; this design does not (my call, KLREQ does not ask for it).
 - **Not a break opportunity on its own:** A2's break rules decide where a line may end; the gap only adds width.
+- **Beside a note mark:** none between a superscript or subscript and the character it stands on. After the mark the
+  gap is the one that character has with what follows: none in 字¹字, a quarter em in iPhone¹手機.
 
 ### 5.5 The whole-em grid
 
@@ -290,6 +292,11 @@ Every word carries a boundary record (`TokenBoundary::Boundary`: continues, no s
 - **Tokens and kinsoku.**
   - A CJK word becomes one token per allowed break (`ParsedText::addWord`, `CjkLineBreak::breakByteOffsets`).
   - Kinsoku works by gluing tokens. The sets are upstream's plus crengine's defaults, plus the straight quotes (never broken next to CJK, UAX #14 LB19), U+00B7 and U+3000 (`CjkLineBreak::isNoLineStart` / `isNoLineEnd`).
+- **Note marks.** No line ends between a superscript or subscript and the text it stands on (CLREQ 6.1.2.3), nor inside
+  a short one (注四): `ParsedText::addWord` glues both. What follows the mark breaks as if it stood next to that text
+  (`ParsedText::leftOfSeam`). A raised inline image (a note's icon) is held the same way, and a table's columns are
+  measured by the same rule (`TableColumnReader::character`). Until section version 175 a digit at the seam was taken
+  for Latin text, and a note's number could start a line.
 - **Hyphens and kerning.** No hyphen and no kerning next to CJK (`Hyphenator`, `EpdFont::getKerning`).
 - **Korean.** Words stay whole, and split between syllables only at a line end with hyphenation on (`CjkLineBreak::hangulLineEndBreaks`).
 - **The parser** (`ChapterHtmlSlimParser`):
@@ -344,7 +351,8 @@ Every word carries a boundary record (`TokenBoundary::Boundary`: continues, no s
 - **Tests and books.**
   - `CjkPushIn` and `CjkLatinGap` in `test/cjk_layout/CjkTypographyTest.cpp`, both breakers; the minimums in `test/typography/`.
   - The rule checker lays every line out again from its dump, push-in included (`CjkRulesTest`, `LineLayout`): no line is wider than its text width, a line that shrank could not have kept its natural widths, and a line that was not pushed in holds the CJK–Latin gap exactly.
-  - Cases 17 (CJK–Latin boundaries) and 18 (a line that fits only pushed in) of `test_cjk_line_breaking.epub`.
+  - Cases 17 (CJK–Latin boundaries), 18 (a line that fits only pushed in) and 19 (note marks) of
+    `test_cjk_line_breaking.epub`.
 
 ### 11.5 Ruby (B1, #554)
 

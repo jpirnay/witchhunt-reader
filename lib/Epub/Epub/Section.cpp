@@ -47,7 +47,8 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 174;  // v174: the reader's Word Spacing and Character Spacing;
+constexpr uint8_t SECTION_FILE_VERSION = 175;  // v175: a superscript or subscript stays with the CJK character it
+                                               // stands on; v174: the reader's Word Spacing and Character Spacing;
                                                // v173: a chapter does not end at an error in its markup, nor do a
                                                // table's columns and the text a page's place is counted in;
                                                // v172: the Bismillah sign is laid out as its words where the font's

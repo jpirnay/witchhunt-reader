@@ -513,6 +513,67 @@ TEST(CjkLatinGap, TheGapStretchesWithJustification) {
   EXPECT_EQ(lines[0].xpos, (X{0, 14, 28, 40}));
 }
 
+// A superscript or subscript belongs to the text it is set beside (CLREQ 6.1.2.3): no line ends between the two, and
+// the seam after it is the one that text has with what follows. The shim draws a shifted word at its full 10 px a
+// character.
+struct Piece {
+  const char* text;
+  EpdFontFamily::Style style = EpdFontFamily::REGULAR;
+  bool spaceBefore = false;
+};
+std::vector<Line> layoutPieces(const std::vector<Piece>& pieces, const char* language, const uint16_t width,
+                               const bool greedy = false) {
+  ParsedText text(false, greedy, aligned(CssTextAlign::Left));
+  text.setTypography(withoutGrid(language));
+  for (const Piece& piece : pieces) {
+    text.addWord(piece.text, piece.style, false, /*attachToPrevious=*/!piece.spaceBefore && &piece != &pieces.front());
+  }
+  return layout(text, width);
+}
+TEST(CjkNoteMarks, NoLineStartsWithTheMarkOfTheLineBefore) {
+  // Four characters fill 40 px: the mark takes the one it stands on to the next line with it.
+  for (const auto mark : {EpdFontFamily::SUP, EpdFontFamily::SUB}) {
+    for (const char* language : {"ja", "zh", "zh-TW"}) {
+      for (const bool greedy : {false, true}) {
+        EXPECT_EQ(wordsOf(layoutPieces({{"字字字字"}, {"1", mark}, {"字字"}}, language, 40, greedy)),
+                  (Words{{"字", "字", "字"}, {"字", "1", "字", "字"}}))
+            << language << (greedy ? " greedy" : " DP");
+      }
+    }
+  }
+}
+TEST(CjkNoteMarks, ThePunctuationAfterAMarkStaysWithIt) {
+  // 字¹。: kinsoku keeps 。 with what is before it, the mark and its character.
+  EXPECT_EQ(wordsOf(layoutPieces({{"字字字字"}, {"1", EpdFontFamily::SUP}, {"。字"}}, "ja", 50)),
+            (Words{{"字", "字", "字"}, {"字", "1", "。", "字"}}));
+}
+TEST(CjkNoteMarks, AShortMarkIsSetWhole) {
+  // 注四 is one mark. A note's text set as a superscript breaks as any other.
+  EXPECT_EQ(wordsOf(layoutPieces({{"字字字"}, {"注四", EpdFontFamily::SUP}, {"字"}}, "zh", 40)),
+            (Words{{"字", "字"}, {"字", "注", "四", "字"}}));
+  EXPECT_EQ(layoutPieces({{"字"}, {"一二三四五六七八", EpdFontFamily::SUP}}, "zh", 40).size(), 3u);
+}
+TEST(CjkNoteMarks, AMarkInCjkTextHasNoGapBesideIt) {
+  EXPECT_EQ(layoutPieces({{"字"}, {"1", EpdFontFamily::SUP}, {"字"}}, "ja", 400)[0].xpos, (X{0, 10, 20}));
+  EXPECT_EQ(layoutPieces({{"字"}, {"[1]", EpdFontFamily::SUP}, {"字"}}, "ja", 400)[0].xpos, (X{0, 10, 40}));
+  EXPECT_EQ(layoutPieces({{"字。"}, {"1", EpdFontFamily::SUP}, {"字"}}, "ja", 400)[0].xpos, (X{0, 10, 20, 30}));
+}
+TEST(CjkNoteMarks, TheGapAfterAMarkIsTheOneItsTextTakes) {
+  // A¹字 and 10²字: the gap of A字. 字¹A: that of 字A, where a line may end too.
+  EXPECT_EQ(layoutPieces({{"A"}, {"1", EpdFontFamily::SUP}, {"字"}}, "ja", 400)[0].xpos, (X{0, 10, 23}));
+  EXPECT_EQ(layoutPieces({{"字"}, {"1", EpdFontFamily::SUP}, {"A"}}, "ja", 400)[0].xpos, (X{0, 10, 23}));
+  EXPECT_EQ(wordsOf(layoutPieces({{"字字"}, {"1", EpdFontFamily::SUP}, {"AB"}}, "ja", 40)),
+            (Words{{"字", "字", "1"}, {"AB"}}));
+  // An opening bracket holds what follows its mark.
+  EXPECT_EQ(wordsOf(layoutPieces({{"字字「"}, {"1", EpdFontFamily::SUP}, {"字"}}, "ja", 45)),
+            (Words{{"字", "字"}, {"「", "1", "字"}}));
+}
+TEST(CjkNoteMarks, AMarkThatStandsOnNothingIsTextOfItsOwn) {
+  // A note's number before its text, and one after a space: the gap beside Han as ever, the space the source's.
+  EXPECT_EQ(layoutPieces({{"1", EpdFontFamily::SUP}, {"字"}}, "ja", 400)[0].xpos, (X{0, 13}));
+  EXPECT_EQ(layoutPieces({{"字"}, {"1", EpdFontFamily::SUP, true}, {"字"}}, "ja", 400)[0].xpos, (X{0, 15, 28}));
+}
+
 // Push-in (spec 5.3): a line one token too long first narrows its marks to their minimum widths, then its CJK-Latin
 // gaps, before it breaks earlier.
 TEST(CjkPushIn, ALineEndMarkHalvesSoTheLineHoldsIt) {
