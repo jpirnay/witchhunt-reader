@@ -140,7 +140,7 @@ Each step is a PR of its own and leaves the pages working.
    switch and the start page, in the five languages. The bar now goes on in a second row where its links do not fit: in
    German and Russian the last ones were cut off.
 2. **Settings. Built**: the 181 explanations and the page's own texts, 240 in all, in German, Japanese and Russian. The
-   Chinese ones are offered to notoriouslab, who proposed the whole.
+   Chinese ones are by notoriouslab (#1559), who proposed the whole.
 3. **The smaller pages**. Reading Stats and System Info are **built**, in German, Japanese and Russian. Open: Diagnostics,
    Plugins, Font Manager, Home Screen, Dictionaries.
 4. **The File Manager** with its dialogs, the metadata editor and the converters. It writes much of its HTML from
