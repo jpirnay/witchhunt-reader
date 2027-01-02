@@ -188,7 +188,6 @@ class GfxRenderer {
   // The stub font has every glyph, CJK included, but those a test takes from it (null: none).
   inline static bool (*lacks)(int fontId, uint32_t cp) = nullptr;
   inline static bool partialItalic = false;
-  bool hasNativeItalic(int, EpdFontFamily::Style) const { return partialItalic; }
   bool hasGlyph(const int fontId, const uint32_t cp, const EpdFontFamily::Style style) const {
     if (partialItalic && (style & EpdFontFamily::ITALIC) && cp == U'臺') return false;
     return lacks == nullptr || !lacks(fontId, cp);

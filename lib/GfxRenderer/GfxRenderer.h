@@ -868,7 +868,6 @@ class GfxRenderer {
   /// Whether `fontId` has a glyph of its own for `cp`, not a lookalike or U+FFFD (which getGlyphInk and every
   /// measure fall back to). Layout asks it for 一 before treating a font as a CJK font.
   bool hasGlyph(int fontId, uint32_t cp, EpdFontFamily::Style style) const;
-  bool hasNativeItalic(int fontId, EpdFontFamily::Style style) const;
   /// The face a shaper reads for `fontId`'s `style` (the TrueType file that draws it, a synthetic style's source),
   /// and the pixels per em (26.6) its glyphs are drawn at before the font's base scale; nullptr for every other font,
   /// and for a TrueType face the heap refused, which sets `*refused` as well (when `refused` is not null; it is left

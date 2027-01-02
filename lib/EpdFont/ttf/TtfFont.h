@@ -153,10 +153,6 @@ class TtfFont {
       return owner->ownsBitmap(glyph, bitmap);
     }
     void prefetch(const char* utf8Text) override { owner->prefetch(*size, style, utf8Text); }
-    bool hasNativeItalic(const uint8_t requested) const override {
-      // A Regular + Italic family emboldens both files. Only a synthetic slant lacks an italic source.
-      return requested == style && (style & 2) && !owner->slanted(style);
-    }
     bool drawsGlyphKeys() const override { return true; }
     void prefetchGlyphs(const uint16_t* glyphs, const size_t count) override {
       owner->prefetchGlyphs(*size, style, glyphs, count);

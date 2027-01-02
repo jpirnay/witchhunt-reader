@@ -24,8 +24,8 @@ class GfxRenderer;
 // (TextBlock::WordFont): a page then prewarms and draws them as runs of one font, where a lookup per glyph would go
 // back and forth between two fonts' compressed groups.
 //
-// Outside ASCII, keep marks with the base: try the requested face, its matching upright if italic, then the first
-// backup that has all of it, else what the word's font shows for a character it lacks (a blank, a lookalike, U+FFFD). A
+// Outside ASCII, keep marks with the base. In each family try the requested face and, for italics, its upright face
+// before moving to the next family. If none covers it, use the word font's blank, lookalike or U+FFFD. A
 // font without U+FFFD would show nothing at all: that goes to the last backup, whose U+FFFD says something is missing.
 class BackupFont {
  public:
@@ -60,7 +60,7 @@ class BackupFont {
   // The slot the character `cp` and the marks after it, up to `end`, are drawn in, `wordSlot` being that of its word,
   // whose font is `wordFontId`. kAnySlot: it draws nothing of its own.
   uint8_t slotFor(uint32_t cp, const unsigned char* marks, const unsigned char* end, uint8_t wordSlot, int wordFontId,
-                  EpdFontFamily::Style& style, bool tryUpright) const;
+                  EpdFontFamily::Style& style) const;
   bool covers(int fontId, uint32_t cp, const unsigned char* marks, const unsigned char* end,
               EpdFontFamily::Style style) const;
 
