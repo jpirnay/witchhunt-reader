@@ -134,7 +134,7 @@ Each step is a PR of its own and leaves the pages working.
    categories and sections, and links like `/settings#controls` do not work. The page looks them up by their English
    name, but the reader sends the translated one (`SettingsPage.html:385`, `:410`, `:598`;
    `CrossPointWebServer.cpp:2237`). `/api/settings` should also send the English names. Step 2 needs this. It is a fix
-   of its own.
+   of its own: PR #1550.
 1. **The mechanism. Built**: build, server, page script, tool and checks, with the navigation bar, the colour mode
    switch and the start page, in the five languages. The bar now goes on in a second row where its links do not fit: in
    German and Russian the last ones were cut off.
@@ -147,16 +147,20 @@ Each step is a PR of its own and leaves the pages working.
 Besides the explanations there are between 700 texts (the count in the issue) and 930 (a script's count, which errs on
 the high side).
 
-## To check on a reader in step 1
+## What step 1 costs
 
-On an X3, the tightest board:
+Checked on an X3, the tightest board, on 2027-01-02, over a home network with a good signal:
 
-- How much longer the start page takes, in English and in Chinese, near the router and with a weak signal. Every page
-  load makes one more request, which the page waits for. After the first visit the answer is only "not changed",
-  so it should be little, but nobody has measured it.
-- The File Manager, which then loads two scripts at once at its start. The reader serves one connection at a time.
-- Switching the reader's language and opening the same page again: the new language must show.
-- The size of the image against master.
+- **Each language shows**, and after a switch of the reader's language the browser gets the new texts, not the ones it
+  has kept. English, and a language without texts, show the pages in English.
+- **Time.** The script comes in 25 to 35 ms. Median of ten loads, fetched by a script the way a browser would: start
+  page 41 ms without it and 69 ms with it; File Manager, which loads two scripts at once, 205 ms and 267 ms. Every
+  request succeeded.
+- **Memory.** 120 requests for the texts left the reader's free memory where it was.
+- **Size**, against master 8f60f6466: about 0.5 KB more firmware (548 bytes on the X3 and X4), no RAM, and 6 KB more in
+  the web bundle (535,076 bytes).
+
+Not checked: a weak signal, and the pages in Safari or on a phone.
 
 ## Left for later
 
