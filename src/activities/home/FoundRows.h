@@ -60,7 +60,8 @@ class FoundRows {
   uint32_t piece_[kHeld] = {};
 };
 
-// One path a row: the paths one after the other in a file, and where each starts in a FoundRows.
+// One path a row: the paths one after the other in a file, and where each starts in a FoundRows. A row can have a note
+// beside its path: what it is shown as.
 class FoundPaths {
  public:
   FoundPaths(const char* path, const char* startsPath) : path_(path), starts_(startsPath) {}
@@ -69,15 +70,18 @@ class FoundPaths {
   FoundPaths& operator=(const FoundPaths&) = delete;
 
   void clear();
-  void add(std::string_view path);
+  void add(std::string_view path, std::string_view note = {});
   void finish();
 
   [[nodiscard]] size_t size() const { return starts_.size(); }
   [[nodiscard]] bool cut() const { return failed_ || starts_.cut(); }
   // "" when there is no such row, or the card does not give it.
   std::string at(size_t row);
+  // "" for a row without one, too.
+  std::string noteAt(size_t row);
   // The row of `path`, or size().
   size_t find(std::string_view path);
+  // The row's note stays.
   void replace(size_t row, std::string_view path);
   void erase(const size_t row) { starts_.erase(row); }
 
@@ -86,10 +90,20 @@ class FoundPaths {
   // of cache for both, so a path at a time cost a read and a write of the card each.
   static constexpr size_t kBlock = 512;
 
+  // Ahead of each row's bytes: its path's, then its note's.
+  struct Lengths {
+    uint16_t path;
+    uint16_t note;
+  };
+
   bool put(const void* bytes, size_t length);
+  bool putRow(std::string_view path, std::string_view note);
   bool flushBlock();
-  // The file at the first byte of a row's path, and how long that is. False when the card does not give it.
-  bool openRow(size_t row, uint16_t& length);
+  // The file at the first byte of a row's path, and how long that and the note behind it are. False when the card does
+  // not give it.
+  bool openRow(size_t row, Lengths& lengths);
+  // The next `length` bytes of the file as a string; "" when the card does not give them, or there is no room.
+  std::string readText(uint16_t length);
   // The next bytes of the file.
   bool are(std::string_view path);
 

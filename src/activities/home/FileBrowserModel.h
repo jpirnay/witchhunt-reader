@@ -2,6 +2,7 @@
 
 #include <FileIndex.h>
 #include <LibraryIndexReader.h>
+#include <LibrarySearch.h>
 
 #include <cstdint>
 #include <memory>
@@ -87,6 +88,7 @@ class FileBrowserModel {
     filterQuery.clear();
     matches.clear();
     clearDeepSearch();
+    releaseSearchIndex();
   }
 
   // Called at most once a load(), as soon as it turns out slow: a folder's SD index is about to be built, seconds for a
@@ -114,7 +116,8 @@ class FileBrowserModel {
   size_t findEntry(const std::string& name);
 
   // Narrow the rows to those whose name contains `query`, in either case and, in Greek, with or
-  // without its accents (utf8SearchFold). "" clears it.
+  // without its accents (utf8SearchFold). "" clears it. In Books, a book whose title, authors or series
+  // have every word of the query stays too, as far as the book index knows it.
   //
   // A filter belongs here rather than in the screen because this class already answers "what is
   // in this directory, in what order", and because doing it here means both backends get it: the
@@ -133,10 +136,14 @@ class FileBrowserModel {
 
   // Search every folder under the current path, not just this one.
   //
-  // Walks the tree once, on demand, and keeps the paths that match. No index: FAT gives no
-  // change notification, so an index would have to re-walk the tree to know whether it was
-  // still true -- which is the walk it was meant to save. Walking when asked is always correct
-  // and costs nothing when nobody asks.
+  // Walks the tree once, on demand, and keeps the paths that match. No index for the names: FAT
+  // gives no change notification, so an index would have to re-walk the tree to know whether it
+  // was still true -- which is the walk it was meant to save. Walking when asked is always
+  // correct and costs nothing when nobody asks.
+  //
+  // In Books, the books whose title, authors or series match come first. A name on the card does not
+  // say those, so they are looked up in the book index New and Authors keep: a book it does not hold
+  // yet is found by its name alone, until the index catches up (refreshSearch()).
   //
   // Results are paths relative to the search root, so two books of the same name in different
   // folders can be told apart. They are kept on the card (FoundPaths), however many there are.
@@ -147,6 +154,12 @@ class FileBrowserModel {
   using StopAsked = bool (*)(void* user);
   bool searchEverywhere(const std::string& query, StopAsked stop = nullptr, void* user = nullptr);
   [[nodiscard]] bool isDeepSearch() const { return deepSearch; }
+  // A search in Books, either kind: its rows come from the book index too.
+  [[nodiscard]] bool searchesIndex() const { return mode == Mode::Books && (deepSearch || isFiltered()); }
+  // The book index was built again while a search shows: what the search has from it, anew. The names found stay.
+  void refreshSearch();
+  // What a row found by its title, author or series is: "Pride and Prejudice \u00b7 Jane Austen". "" for any other.
+  std::string foundAs(size_t displayIndex);
   // The rows are paths from all over the card -- a card-wide search, or Recents -- rather than
   // one folder's entries.
   [[nodiscard]] bool listsPaths() const {
@@ -191,7 +204,7 @@ class FileBrowserModel {
   // A card-wide search found books and the card took none of them, or a normal folder failed to read
   // with zero entries kept: not the same as an empty folder.
   [[nodiscard]] bool resultsLost() const {
-    return (deepSearch && deepResults.cut() && deepResults.size() == 0) ||
+    return (deepSearch && (deepResults.cut() || titledResults.cut()) && entryCount() == 0) ||
            (!deepSearch && !usesIndex() && listingCut && files.empty());
   }
   // Absolute path for a row, whichever mode is live. The caller no longer composes it.
@@ -203,7 +216,10 @@ class FileBrowserModel {
   // would not find it any more. load() reads the folder below the results, not the results. Nothing in other lists.
   void resultMoved(const std::string& from, const std::string& to);
   // Ends a card-wide search and returns the browser to the folder it was started from.
-  void clearSearch() { clearDeepSearch(); }
+  void clearSearch() {
+    clearDeepSearch();
+    releaseSearchIndex();
+  }
   // Folder holding a result row, relative to the search root ("" when it sat at the root).
   [[nodiscard]] std::string resultFolder(size_t displayIndex);
 
@@ -235,7 +251,23 @@ class FileBrowserModel {
   bool deepStopped = false;
   bool deepUnread = false;  // a folder below was not read to its end, or lies deeper than the search goes
   std::string deepRoot;     // "/" for Recents, Added and an author's books
-  FoundPaths deepResults;
+  std::string deepQuery;
+  FoundPaths titledResults;   // the books found in the book index, listed first, each noted as what it is
+  FoundPaths deepResults;     // the names found on the card
+  bool indexLeftOut = false;  // the book index did not say of every book whether the search finds it
+  enum class Verify : uint8_t { No, Yes };
+  // The books the index finds for `query` into titledResults: below deepRoot, not found by their names, and with
+  // Verify::Yes still on the card. True when `stop` ended it.
+  bool searchIndex(const std::string& query, Verify verify, StopAsked stop, void* user);
+  // The books in this folder that the index finds for the filter: a hash of each one's name.
+  void searchIndexHere(FoundRows& nameHashes);
+  uint32_t titledStamp = 0;  // of what searchIndexHere() found last
+  // `matches` made of the rows whose name matches or is among `titled`. Reads every name of the folder.
+  void matchRows(FoundRows& titled);
+  LibrarySearch::End eachInIndex(const std::string& query, LibrarySearch::Take take, void* user);
+  void releaseSearchIndex() {
+    if (mode == Mode::Books) bookIndex.close();
+  }
   // The Added list, paths as Recents': at most library::NEW_COUNT.
   std::vector<std::string> addedBooks;
   void rebuildMatches();
@@ -243,6 +275,9 @@ class FileBrowserModel {
     deepSearch = false;
     deepStopped = false;
     deepUnread = false;
+    indexLeftOut = false;
+    std::string().swap(deepQuery);
+    titledResults.clear();
     deepResults.clear();
     std::vector<std::string>().swap(addedBooks);
     deepRoot.clear();

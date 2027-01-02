@@ -92,7 +92,7 @@ Filtered strictly against [SCOPE.md](../../SCOPE.md) (core reading, typography, 
 
 ### C. Library, Home & Organization
 
-- **Indexed Title, Author, Series & Metadata/Tag Search** (`crosspoint-reader`, `AvesO3`, `duet-xteink`) + removing the 2,000-book index cap via disk-paged lists (`aalu` `v3.3.0`, `crosspoint-reader` 4,096). Witch Reader's Library search is currently filename-only.
+- **Tag search** (`AvesO3`, `duet-xteink`; the Library searches titles, authors, series and filenames) + removing the 2,000-book index cap via disk-paged lists (`aalu` `v3.3.0`, `crosspoint-reader` 4,096).
 - **Series Grouping (stacked cover tiles) & User Collections / Shelves / Tags / Favorites** (`cpr-vcodex-steroids`, `CrumBLE`, `crossfade`, `aalu`, `lector`, `inx`, `matcha-reader`, `AvesO3`): Collapse multi-volume series into one cover stack with volume-order drill-in; organize books into custom shelves/tags independent of filesystem folders; filter by `All / Unread / In Progress / Finished / Favorites`.
 - **Pin a Book to Home** (`crossfade` `v1.1.0`, `AvesO3`). *(Touch Home cover long-press book options menu landed on `master` in PR `#1513`.)*
 - **On-device File Rename, Multi-select Batch Delete & Recycle Bin** (`crosspoint-reader`, `microslate-firmware` `3.0.3`, `papyrix-reader`).

@@ -297,6 +297,46 @@ bool placeBooks(const std::string& recordsPath, const uint16_t books, Tables& t,
   return true;
 }
 
+// The search texts, in the records' order. The carried ones lie in that order in the working file, and those looked up
+// in this build behind them, in that order again: two runs, each read through a window of its own. Resets the arena.
+bool writeTexts(HalFile& outFile, const LibraryPublish::Input& in, BuildArena& arena, uint32_t& textsLen) {
+  constexpr size_t STREAM = 8 * 1024;  // four of them in the X4's 48 KB
+  arena.reset();
+  HalFile indexFile;
+  HalFile carriedFile;
+  HalFile lookedUpFile;
+  if (!Storage.openFileForRead("LIB", in.textIndexPath, indexFile) ||
+      !Storage.openFileForRead("LIB", in.textsPath, carriedFile) ||
+      !Storage.openFileForRead("LIB", in.textsPath, lookedUpFile)) {
+    return false;
+  }
+  library::StreamBuffer outBuffer(arena, STREAM);
+  library::StreamBuffer indexBuffer(arena, STREAM);
+  library::StreamBuffer carriedBuffer(arena, STREAM);
+  library::StreamBuffer lookedUpBuffer(arena, STREAM);
+  serialization::BufferedFileWriter out(outFile, outBuffer.data(), outBuffer.size());
+  serialization::BufferedFileReader index(indexFile, indexBuffer.data(), indexBuffer.size());
+  serialization::BufferedFileReader carried(carriedFile, carriedBuffer.data(), carriedBuffer.size());
+  serialization::BufferedFileReader lookedUp(lookedUpFile, lookedUpBuffer.data(), lookedUpBuffer.size());
+  library::StagedText staged{};
+  std::string text;
+  for (uint16_t i = 0; i < in.bookCount; ++i) {
+    if (!library::readExact(index, &staged, sizeof(staged))) return false;
+    library::SearchTextEntry entry{staged.pathOff, library::TEXT_PENDING_LENGTH};
+    text.clear();
+    if (staged.textAt != library::TEXT_PENDING) {
+      serialization::BufferedFileReader& texts = staged.textAt < in.carriedTextBytes ? carried : lookedUp;
+      if (!texts.seek(staged.textAt) || !library::readBlobString(texts, text)) return false;
+      entry.length = static_cast<uint16_t>(text.size());
+    }
+    if (!library::writeExact(out, &entry, sizeof(entry)) || !library::writeExact(out, text.data(), text.size())) {
+      return false;
+    }
+    textsLen += static_cast<uint32_t>(sizeof(entry) + text.size());
+  }
+  return out.flush();
+}
+
 bool writeIndex(const LibraryPublish::Input& in, const std::string& tmpPath, const std::string& sectionPath, Tables& t,
                 const Newest& newest, BuildArena& arena) {
   HalFile paths;
@@ -306,13 +346,15 @@ bool writeIndex(const LibraryPublish::Input& in, const std::string& tmpPath, con
   library::Header header{};
   std::memcpy(header.magic, library::MAGIC, sizeof(header.magic));
   header.version = library::VERSION;
-  header.flags = in.partial ? library::FLAG_PARTIAL : 0;
+  header.flags =
+      static_cast<uint8_t>((in.partial ? library::FLAG_PARTIAL : 0) | (in.unfinished ? library::FLAG_UNFINISHED : 0));
   header.acceptRules = in.acceptRules;
   header.authorKeys = library::AUTHOR_KEYS_REVISION;
   header.buildGen = in.buildGen;
   header.bookCount = in.bookCount;
   header.authorCount = t.authors;
   header.newCount = newest.size;
+  header.searchText = library::SEARCH_TEXT_REVISION;
   header.newestDate = std::max(newest.newestDate, in.newestFolderDate);
   header.recordsOff = sizeof(library::Header);
   header.newOff = header.recordsOff + in.bookCount * static_cast<uint32_t>(sizeof(library::BookRecord));
@@ -322,7 +364,7 @@ bool writeIndex(const LibraryPublish::Input& in, const std::string& tmpPath, con
 
   HalFile out;
   if (!Storage.openFileForWrite("LIB", tmpPath, out)) return false;
-  bool ok = library::writeExact(out, &header, sizeof(header));  // blobLen is filled in at the end
+  bool ok = library::writeExact(out, &header, sizeof(header));  // blobLen and textsLen come at the end
   {
     HalFile records;
     ok = ok && Storage.openFileForRead("LIB", in.recordsPath, records) &&
@@ -344,6 +386,7 @@ bool writeIndex(const LibraryPublish::Input& in, const std::string& tmpPath, con
     ok = ok && Storage.openFileForRead("LIB", sectionPath, section) && copyThrough(section, out, sectionBytes, arena);
   }
   header.blobLen = pathsBytes + sectionBytes;
+  ok = ok && writeTexts(out, in, arena, header.textsLen);  // the tables are on the card: their room is free
   ok = ok && out.seek(0) && library::writeExact(out, &header, sizeof(header));
   out.close();
   return ok;

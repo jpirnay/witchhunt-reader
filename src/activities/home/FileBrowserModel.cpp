@@ -7,13 +7,16 @@
 #include <HalStorage.h>
 #include <HalSystem.h>
 #include <I18n.h>
+#include <LibraryKeys.h>
 #include <LibraryOrder.h>
+#include <LibrarySearch.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <ProtectedPaths.h>
 #include <Utf8.h>
 
 #include <algorithm>
+#include <bitset>
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
@@ -48,6 +51,36 @@ constexpr SearchFiles SEARCH_FILES[] = {
     {SEARCH_RESULTS_DIR "/firmware.row", SEARCH_RESULTS_DIR "/firmware.pth", SEARCH_RESULTS_DIR "/firmware.idx"},
     {SEARCH_RESULTS_DIR "/folders.row", SEARCH_RESULTS_DIR "/folders.pth", SEARCH_RESULTS_DIR "/folders.idx"},
 };
+
+// What the book index finds: only the Library asks it, and there is one of that.
+constexpr char TITLED_PATHS[] = SEARCH_RESULTS_DIR "/titled.pth";
+constexpr char TITLED_STARTS[] = SEARCH_RESULTS_DIR "/titled.idx";
+constexpr char TITLED_NAMES[] = SEARCH_RESULTS_DIR "/titled.row";
+
+// `needle` has been through utf8SearchFold().
+bool nameMatches(std::string name, const std::string& needle) {
+  utf8SearchFold(name);
+  return name.find(needle) != std::string::npos;
+}
+
+std::string withSlash(std::string folder) {
+  if (folder.empty() || folder.back() != '/') folder += '/';
+  return folder;
+}
+
+// `folder` ends with its slash. In any case, as the card takes it: a download folder typed as "/books" is the card's
+// "/Books", and the index has the card's spelling.
+bool isBelow(const std::string& path, const std::string& folder) {
+  return path.size() > folder.size() && ProtectedPaths::startsWithIgnoreCase(path, folder);
+}
+
+// What a book found in the index is shown as: "Pride and Prejudice · Jane Austen".
+std::string titleAndAuthor(const std::string& searchText) {
+  std::string shown(library::searchTextLine(searchText, 0));
+  const std::string_view author = library::searchTextLine(searchText, 1);
+  if (!shown.empty() && !author.empty()) shown += " \u00b7 ";
+  return shown.append(author);
+}
 
 const SearchFiles& searchFilesFor(const FileBrowserModel::Mode mode) {
   using Mode = FileBrowserModel::Mode;
@@ -515,6 +548,7 @@ bool FileBrowserModel::acceptEntry(const char* name, const bool isDir, HalFile& 
 
 FileBrowserModel::FileBrowserModel(const Mode mode)
     : matches(searchFilesFor(mode).rows),
+      titledResults(TITLED_PATHS, TITLED_STARTS),
       deepResults(searchFilesFor(mode).paths, searchFilesFor(mode).starts),
       mode(mode) {}
 
@@ -570,8 +604,8 @@ std::optional<size_t> FileBrowserModel::cutOffAt() const {
     const bool authorOpen = mode == Mode::Authors && !atAuthorList();
     return authorOpen ? entryCount() : bookIndex.header().bookCount;
   }
-  const bool cut =
-      deepSearch ? deepStopped || deepUnread || deepResults.cut() : listingCut || (isFiltered() && matches.cut());
+  const bool cut = deepSearch ? deepStopped || deepUnread || indexLeftOut || deepResults.cut() || titledResults.cut()
+                              : listingCut || (isFiltered() && (matches.cut() || indexLeftOut));
   if (!cut) return std::nullopt;
   return entryCount();
 }
@@ -581,7 +615,7 @@ size_t FileBrowserModel::unfilteredEntryCount() const { return fileIndex ? fileI
 size_t FileBrowserModel::entryCount() const {
   if (mode == Mode::Authors) return atAuthorList() ? bookIndex.header().authorCount : authorBooks.size();
   if (streamsRecents()) return recentCount;
-  if (listsPaths()) return deepSearch ? deepResults.size() : addedBooks.size();
+  if (listsPaths()) return deepSearch ? titledResults.size() + deepResults.size() : addedBooks.size();
   return isFiltered() ? matches.size() : unfilteredEntryCount();
 }
 
@@ -602,7 +636,9 @@ std::string FileBrowserModel::entryName(const size_t displayIndex) {
     return bookPath.size() > 1 && bookPath.front() == '/' ? bookPath.substr(1) : "";
   }
   if (listsPaths()) {
-    if (deepSearch) return deepResults.at(displayIndex);
+    const size_t titled = titledResults.size();
+    if (deepSearch)
+      return displayIndex < titled ? titledResults.at(displayIndex) : deepResults.at(displayIndex - titled);
     return displayIndex < addedBooks.size() ? addedBooks[displayIndex] : "";
   }
   if (isFiltered()) {
@@ -637,7 +673,11 @@ size_t FileBrowserModel::findEntry(const std::string& name) {
     return recentCount;
   }
   if (listsPaths()) {
-    if (deepSearch) return deepResults.find(name);
+    if (deepSearch) {
+      const size_t titled = titledResults.size();
+      const size_t row = titledResults.find(name);
+      return row < titled ? row : titled + deepResults.find(name);
+    }
     for (size_t i = 0; i < addedBooks.size(); i++)
       if (addedBooks[i] == name) return i;
     return addedBooks.size();
@@ -667,26 +707,140 @@ void FileBrowserModel::setFilter(std::string query) {
   if (query == filterQuery) return;
   filterQuery = std::move(query);
   rebuildMatches();
+  if (filterQuery.empty()) releaseSearchIndex();
 }
 
 void FileBrowserModel::rebuildMatches() {
   matches.clear();
+  indexLeftOut = false;
   if (filterQuery.empty()) return;
+  FoundRows titled(TITLED_NAMES);
+  if (mode == Mode::Books) searchIndexHere(titled);
+  matchRows(titled);
+}
+
+void FileBrowserModel::matchRows(FoundRows& titled) {
+  matches.clear();
   // Substring match on search keys (utf8SearchFold): either case, in Latin, Greek and Cyrillic
   // alike, and a Greek name's accents not needed in the query. The lowercase mapping is the one the
   // hyphenators and the dictionary already use, so it costs no table of its own.
   std::string needle = filterQuery;
   utf8SearchFold(needle);
 
+  // Some rows at a time, each of them compared with every hash in `titled`, which are on the card when there are many.
+  // Not the other way round: the matches are to be in the rows' order.
+  constexpr size_t ROWS = FoundRows::kHeld;
+  uint32_t nameHashes[ROWS];
   const size_t total = unfilteredEntryCount();
-  for (size_t i = 0; i < total && !matches.cut(); i++) {
-    std::string name = backendEntryName(i);
-    if (name.empty()) continue;
-    if (name.back() == '/') name.pop_back();  // match on the name, not the marker
-    utf8SearchFold(name);
-    if (name.find(needle) != std::string::npos) matches.add(static_cast<uint32_t>(i));
+  for (size_t first = 0; first < total && !matches.cut(); first += ROWS) {
+    const size_t rows = std::min(ROWS, total - first);
+    std::bitset<ROWS> found;
+    for (size_t i = 0; i < rows; i++) {
+      nameHashes[i] = 0;
+      std::string name = backendEntryName(first + i);
+      if (name.empty()) continue;
+      if (name.back() == '/') {
+        name.pop_back();  // match on the name, not the marker
+      } else if (titled.size() > 0) {
+        nameHashes[i] = LibraryKeys::bookIdentity(name.c_str(), 0);
+      }
+      found[i] = nameMatches(std::move(name), needle);
+    }
+    for (size_t at = 0; at < titled.size(); at++) {
+      const uint32_t hash = titled.at(at);
+      for (size_t i = 0; i < rows && hash != 0; i++) {
+        if (nameHashes[i] == hash) found.set(i);
+      }
+    }
+    for (size_t i = 0; i < rows; i++) {
+      if (found[i]) matches.add(static_cast<uint32_t>(first + i));
+    }
   }
   matches.finish();
+}
+
+LibrarySearch::End FileBrowserModel::eachInIndex(const std::string& query, const LibrarySearch::Take take, void* user) {
+  if (!bookIndex.isOpen() && !bookIndex.open(library::INDEX_PATH)) return LibrarySearch::End::All;
+  const LibrarySearch::End end = LibrarySearch::each(bookIndex, LibrarySearch::Query(query), take, user);
+  indexLeftOut = bookIndex.partial() || end == LibrarySearch::End::Unread;
+  return end;
+}
+
+// Hashes of their names, as a row has no other link to the index. Two names of one hash would list a book too many, one
+// search in millions.
+void FileBrowserModel::searchIndexHere(FoundRows& nameHashes) {
+  struct Here {
+    std::string folder;
+    FoundRows& nameHashes;
+    uint32_t stamp = 0;
+  } here{withSlash(basepath), nameHashes};
+  eachInIndex(
+      filterQuery,
+      [](void* user, const std::string& path, const std::string&) {
+        auto& to = *static_cast<Here*>(user);
+        if (isBelow(path, to.folder) && path.find('/', to.folder.size()) == std::string::npos) {
+          const uint32_t hash = LibraryKeys::bookIdentity(path.c_str() + to.folder.size(), 0);
+          to.nameHashes.add(hash);
+          to.stamp += hash | 1;  // a sum: a new index may have the same books in another order
+        }
+        return !to.nameHashes.cut();
+      },
+      &here);
+  nameHashes.finish();
+  titledStamp = here.stamp;
+  indexLeftOut = indexLeftOut || nameHashes.cut();
+}
+
+bool FileBrowserModel::searchIndex(const std::string& query, const Verify verify, const StopAsked stop, void* user) {
+  struct Search {
+    std::string needle;
+    std::string root;
+    Verify verify;
+    StopAsked stop;
+    void* user;
+    FoundPaths& results;
+    bool stopped = false;
+  } search{query, withSlash(deepRoot), verify, stop, user, titledResults};
+  utf8SearchFold(search.needle);
+  eachInIndex(
+      query,
+      [](void* self, const std::string& path, const std::string& text) {
+        auto& s = *static_cast<Search*>(self);
+        HalSystem::feedWatchdog();
+        s.stopped = s.stop != nullptr && s.stop(s.user);
+        if (s.stopped) return false;
+        if (!isBelow(path, s.root)) return true;
+        // An index made with hidden files shown, and not built again yet.
+        if (!SETTINGS.showHiddenFiles && path.find("/.") != std::string::npos) return true;
+        // The walk finds it by its name.
+        if (nameMatches(path.substr(path.rfind('/') + 1), s.needle)) return true;
+        // Deleted or moved since the index was built.
+        if (s.verify == Verify::Yes && !Storage.exists(path.c_str())) return true;
+        s.results.add(std::string_view(path).substr(s.root.size()), titleAndAuthor(text));
+        return !s.results.cut();
+      },
+      &search);
+  titledResults.finish();
+  return search.stopped;
+}
+
+void FileBrowserModel::refreshSearch() {
+  if (!searchesIndex()) return;
+  if (!deepSearch) {
+    // A build publishes every hundred books, and reading a large folder's names again each time would hold the screen
+    // up: only when the index finds other books here than it did.
+    const uint32_t before = titledStamp;
+    FoundRows titled(TITLED_NAMES);
+    searchIndexHere(titled);
+    if (titledStamp != before) matchRows(titled);
+    return;
+  }
+  titledResults.clear();
+  searchIndex(deepQuery, Verify::No, nullptr, nullptr);  // the index was made from the card a moment ago
+}
+
+std::string FileBrowserModel::foundAs(const size_t displayIndex) {
+  return deepSearch && displayIndex < titledResults.size() ? titledResults.noteAt(displayIndex) : "";
 }
 
 std::string FileBrowserModel::entryFullPath(const size_t displayIndex) {
@@ -726,7 +880,7 @@ std::string FileBrowserModel::resultFolder(const size_t displayIndex) {
 }
 
 bool FileBrowserModel::searchEverywhere(const std::string& query, const StopAsked stop, void* user) {
-  clearDeepSearch();
+  clearSearch();
   if (query.empty()) return false;
 
   std::string needle = query;
@@ -734,6 +888,12 @@ bool FileBrowserModel::searchEverywhere(const std::string& query, const StopAske
 
   deepRoot = basepath;
   deepSearch = true;
+  deepQuery = query;
+  // First, as it is the faster one: what it has found is there when the walk is stopped.
+  if (mode == Mode::Books && searchIndex(query, Verify::Yes, stop, user)) {
+    deepStopped = true;
+    return true;
+  }
 
   // Depth first, one open directory per level, as countBooksBelow walks: what the search holds is
   // bounded by how deep it goes, not by how wide a folder is. A queue of the folders still to visit
@@ -801,9 +961,7 @@ bool FileBrowserModel::searchEverywhere(const std::string& query, const StopAske
       continue;
     }
     if (!acceptEntry(name, false, entry)) continue;
-    std::string folded = name;
-    utf8SearchFold(folded);
-    if (folded.find(needle) == std::string::npos) continue;
+    if (!nameMatches(name, needle)) continue;
     // Stored relative to the root, so the row shows which folder it came from.
     deepResults.add(std::string_view(child).substr(deepRoot.size() + (deepRoot.back() == '/' ? 0 : 1)));
   }
@@ -813,15 +971,18 @@ bool FileBrowserModel::searchEverywhere(const std::string& query, const StopAske
 
 void FileBrowserModel::resultMoved(const std::string& from, const std::string& to) {
   if (!deepSearch || from == to) return;
-  std::string base = deepRoot;
-  if (base.empty() || base.back() != '/') base += '/';
-  if (from.compare(0, base.size(), base) != 0) return;
-  const size_t row = deepResults.find(std::string_view(from).substr(base.size()));
-  if (row == deepResults.size()) return;
-  if (to.size() > base.size() && to.compare(0, base.size(), base) == 0) {
-    deepResults.replace(row, std::string_view(to).substr(base.size()));
-  } else {
-    deepResults.erase(row);
+  const std::string base = withSlash(deepRoot);
+  if (!isBelow(from, base)) return;
+  const std::string_view was = std::string_view(from).substr(base.size());
+  for (FoundPaths* const results : {&titledResults, &deepResults}) {
+    const size_t row = results->find(was);
+    if (row == results->size()) continue;
+    if (isBelow(to, base)) {
+      results->replace(row, std::string_view(to).substr(base.size()));
+    } else {
+      results->erase(row);
+    }
+    return;
   }
 }
 

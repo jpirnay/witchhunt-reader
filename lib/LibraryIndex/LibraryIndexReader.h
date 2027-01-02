@@ -24,6 +24,8 @@ class LibraryIndexReader {
 
   const library::Header& header() const { return hdr; }
   bool partial() const { return (hdr.flags & library::FLAG_PARTIAL) != 0; }
+  // Every book it holds has been looked up, or tried.
+  bool finished() const { return (hdr.flags & library::FLAG_UNFINISHED) == 0; }
 
   bool book(uint16_t index, library::BookRecord& out);
   // The record index of the rank-th newest book, 0 being the newest.
@@ -37,6 +39,14 @@ class LibraryIndexReader {
   // An author's name as the books spell it, and its filing name ("Pratchett, Terry") when `filing` is
   // given.
   bool authorName(const library::AuthorRecord& author, std::string& name, std::string* filing = nullptr);
+
+  // Whether the index has search texts of the kind this firmware makes (library::searchText).
+  bool hasSearchTexts() const { return opened && hdr.searchText == library::SEARCH_TEXT_REVISION; }
+  // Where the first book's search text is in the file.
+  uint32_t searchTextsOff() const { return hdr.blobOff + hdr.blobLen; }
+  // The search text at `offset`, and `offset` moved to the next book's. `text` is empty for a book not looked up yet
+  // (library::TEXT_PENDING_LENGTH).
+  bool searchText(uint32_t& offset, library::SearchTextEntry& entry, std::string& text);
 
   // Reads go through `buffer` (not owned; null for none) until the window is set again: one inside
   // what it last read costs no card call, one outside reads a buffer's worth from there. For a pass

@@ -13,7 +13,9 @@ layout is in [../file-formats.md](../file-formats.md), under `library.bin`. Open
 
 The index answers *which books, in what order*. It stores **paths**, never what a row shows:
 `BookRowResolver` already turns a path into a title, subtitle, progress and cover for path rows, so
-every view (Files, Details, Covers) and the Options menu work on New and Authors unchanged.
+every view (Files, Details, Covers) and the Options menu work on New and Authors unchanged. The one
+exception is the search text, which is there to find a book by ("Search"); a card-wide search also shows
+it, having just read it.
 
 Pure logic (the format, keys, join, publish, ordering) lives in `lib/LibraryIndex/` and is host-tested
 over a real directory tree through the stdio storage shim. The screen hosts the build and supplies the
@@ -65,10 +67,34 @@ ideas are kept: identity reconciliation, write-then-rename, and "first seen" as 
   `details.bin` when the author is opened and sorted on fixed-length natural-sort-key prefixes in the
   lent framebuffer. Without the framebuffer, or past 200 books, the index's order stands.
 
+## Search
+
+A filename often says neither title nor author ("pg1342.epub"). So the index holds a **search text** for
+each book -- its title, the authors it credits and its series, a line each (`library::searchText`, at most
+512 B) -- behind the blob, in record order, each with the offset of the book's path. A search reads that one
+section from front to back, about 100 B a book.
+
+- **Matching** (`LibrarySearch::Query`): every word of the query is somewhere in the text, both folded by
+  `LibraryKeys::fold`, so neither case nor accents count. The text is stored as the book spells it: a change
+  of the folding needs no new index, and the results can show it.
+- **Search all folders** (`FileBrowserModel::searchEverywhere`) asks the index first, as it is the faster of
+  the two, then walks the card for filenames as before. A book whose filename matches is left to the walk, so none
+  is listed twice. The index may be older than the card, so each book it finds is looked for before it is listed.
+  They come in the order the card's folders list them, sorted a batch of 256 at a time (`LibrarySearch::each`).
+- **Search** in one folder (`FileBrowserModel::rebuildMatches`) has rows to choose from, not paths. The link
+  between the two is a hash of the filename.
+- **A stale index** is built again while results show (`FileBrowserActivity::showsIndex`), as on New and Authors;
+  after each publish the search takes what the index has then (`FileBrowserModel::refreshSearch`).
+- **Only the Books tab** asks the index. All Files and the pickers list files.
+
+An index from before the search texts (`searchText` 0 in its header, which is 4 bytes shorter) is still read, and
+the next build carries over all it has. The version stays 3: another one would have made the index invalid and lost
+every book's `firstSeen`.
+
 ## Building
 
 `LibraryBuilder` is a step machine: each `step()` does one bounded piece -- a few dozen directory
-entries, the join, a publish, or one book's author -- so the screen stays responsive. Every phase but
+entries, the join, a publish, or one book's details -- so the screen stays responsive. Every phase but
 the walk needs the lent secondary framebuffer, one phase at a time. Working files live in
 `/.crosspoint/library/` beside the index.
 
@@ -84,26 +110,27 @@ the walk needs the lent secondary framebuffer, one phase at a time. Working file
    and Authors say so with "2000+" (`FileBrowserModel::cutOffAt`).
 2. **Join** (`LibraryJoin`). The staged books are sorted by identity in the framebuffer (16 B each) and
    merged in one pass with the previous index, which is in identity order: same identity and
-   signature carry the author and `firstSeen`; same identity, new signature keep `firstSeen` and wait
-   for their author; anything else is new. The previous index's named authors are carried into the
+   signature carry the author, the search text and `firstSeen`; same identity, new signature keep `firstSeen`
+   and wait for the other two; anything else is new. The previous index's named authors are carried into the
    names file, so publish finds their names without resolving their books again. From an index whose
    author hashes were made another way, each author's hash is made again from its stored name first
    (8 B an author, ahead of the stream buffers: 2,000 authors fill the rest of the X4's 48 KB).
 3. **Publish** (`LibraryPublish`). Builds the author table, sorted on an 8-byte key prefix with runs
    of equal prefixes put in full-key order, places every book in its author's slot, picks New, and
    writes the file under a temporary name then renames it -- in the framebuffer, at most ~22 B per
-   book (44 KB at 2,000 books, of the X4's 48 KB). New is usable from the first publish.
-4. **Resolve.** Books still waiting for their author are looked up one per step (`details.bin`, else
+   book (44 KB at 2,000 books, of the X4's 48 KB). The search texts go last, through buffers in the room
+   the tables leave. New is usable from the first publish.
+4. **Resolve.** Books still waiting for their author or search text are looked up one per step (`details.bin`, else
    a metadata-only parse in the framebuffer), patched into the working records and appended to the
    names file. Publish runs again every 100 books and at the end, so Authors fills in as it goes. An
    interrupted build loses no lookup: every answer is in `details.bin`, one small read each when the
-   next build runs (which needs a reason from "When it rebuilds").
+   next build runs. Each publish but the last marks the index unfinished, which is a reason for that build.
 
 ## When it rebuilds
 
 The index lives on the card it describes, so it is kept across boots and wakes -- a different card
 brings its own -- and built again only for a reason (`LibraryStaleness::rebuildNeeded`, checked by
-`LibraryFreshness::stale` on entering New or Authors, never on Books or Recent):
+`LibraryFreshness::stale` on entering New or Authors and at a search in Books, never otherwise):
 
 - **No valid index**: missing, another format version, or sections that do not fit the file.
 - **The other *Show Hidden Files* setting, or other walk rules**: either lists other books
@@ -112,6 +139,9 @@ brings its own -- and built again only for a reason (`LibraryStaleness::rebuildN
   makes each author's hash again from the name the index stores, so its books keep their author and
   none is looked up again; an author stored without a name has its books looked up again. Each book
   keeps its `firstSeen`, so New keeps its order.
+- **No search texts**, in an index from an older firmware.
+- **An unfinished build** (a flag in the header): the Library was left, or a book opened, before every book had been
+  looked up. A build that has tried them all is finished, also when a damaged book gave no answer.
 - **The card changed since the last finished build**, in this boot or an earlier one. Every change the
   firmware makes outside its cache folder goes through `HalStorage::noteContentChange`: web and WebDAV
   uploads, deletes and renames, Calibre wireless, OPDS downloads, the metadata editor's sidecars,
@@ -141,8 +171,8 @@ brings its own -- and built again only for a reason (`LibraryStaleness::rebuildN
   keeps its order; a build already running starts over.
 
 While a build runs the previous index stays on screen and the header says *Indexing*, then *Indexing
-n/m* while authors are read. A build steps only while New or Authors is showing; on Books and Recent it
-waits, and it goes on when one of them is shown again.
+n/m* while authors are read. A build steps only while New, Authors or the results of a search in Books are
+showing; otherwise it waits, and it goes on when one of them is shown again.
 
 ## Memory
 
@@ -154,7 +184,8 @@ waits, and it goes on when one of them is shown again.
 | Walk | The folders on the path (≤ 8), each with its sidecars: 8 B each, ≤ 128 | ≤ 1 KB heap a level, usually far less |
 | Join, publish, ordering an author | Lent framebuffer, one at a time | ≤ 44 KB at 2,000 books; 48 KB for the join that remakes 2,000 authors' hashes |
 | A book's metadata parse | Lent framebuffer (as for titles and covers) | ≤ 32 KB |
-| Working files | SD | 40 B a book (staged and joined records), plus paths and author names |
+| Searching the index | Heap, while it runs | 4 KB: a read window and 256 matches |
+| Working files | SD | 48 B a book (staged and joined records, where its search text is), plus paths, author names and search texts |
 
 The screen gives the lent framebuffer to one job at a time: row titles first, then a build step, then
 covers. A build that cannot borrow it is abandoned, not marked built, and tried on a later visit

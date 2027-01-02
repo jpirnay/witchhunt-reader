@@ -36,19 +36,19 @@ bool isBook(const char* name) {
 
 // The authors the card's books carry, by filename; and which ones cannot be read right now.
 struct FakeCatalog {
-  std::map<std::string, LibraryBuilder::Author> authors;
+  std::map<std::string, LibraryBuilder::Details> authors;
   std::set<std::string> unreadable;
   int calls = 0;
 };
 
-bool fakeResolve(void* user, const std::string& path, uint32_t, LibraryBuilder::Author& out, BuildArena* scratch) {
+bool fakeResolve(void* user, const std::string& path, uint32_t, LibraryBuilder::Details& out, BuildArena* scratch) {
   auto& catalog = *static_cast<FakeCatalog*>(user);
   ++catalog.calls;
   EXPECT_NE(scratch, nullptr);
   const std::string file = path.substr(path.rfind('/') + 1);
   if (catalog.unreadable.count(file) != 0) return false;
   const auto found = catalog.authors.find(file);
-  out = found != catalog.authors.end() ? found->second : LibraryBuilder::Author{};
+  out = found != catalog.authors.end() ? found->second : LibraryBuilder::Details{};
   return true;
 }
 
@@ -164,6 +164,44 @@ TEST_F(LibraryBuilderTest, PendingBooksAmongManyKnownOnesAreEachResolved) {
     EXPECT_NE(std::find(names.begin(), names.end(), "Newcomer " + std::to_string(i) + " x1"), names.end()) << i;
   }
   EXPECT_EQ(std::find(names.begin(), names.end(), "<pending> x1"), names.end());
+}
+
+// Each book's search text reaches the index behind its own path, whether an earlier build looked it up or this one
+// did, and through the publishes in between.
+TEST_F(LibraryBuilderTest, EveryBookKeepsItsOwnSearchText) {
+  const auto add = [this](const std::string& name, const std::string& text) {
+    file("Books/" + name);
+    catalog_.authors[name] = {"Terry Pratchett", "", text};
+  };
+  for (int i = 0; i < 150; ++i) {
+    add("b" + std::to_string(i) + ".epub", "Title " + std::to_string(i) + "\nTerry Pratchett");
+  }
+  const auto check = [this](const int books) {
+    LibraryIndexReader index;
+    ASSERT_TRUE(index.open(indexPath()));
+    ASSERT_EQ(index.header().bookCount, books);
+    uint32_t at = index.searchTextsOff();
+    for (int i = 0; i < books; ++i) {
+      library::SearchTextEntry entry{};
+      std::string text;
+      std::string path;
+      ASSERT_TRUE(index.searchText(at, entry, text));
+      ASSERT_TRUE(index.blobString(entry.pathOff, path));
+      EXPECT_EQ(text, catalog_.authors[path.substr(path.rfind('/') + 1)].searchText) << path;
+    }
+    EXPECT_EQ(at, fs::file_size(indexPath()));
+  };
+  auto often = config();
+  often.republishEvery = 20;
+  ASSERT_EQ(build(often), LibraryBuilder::Phase::Done);
+  check(150);
+  catalog_.calls = 0;
+  for (int i = 0; i < 45; ++i) {
+    add("new" + std::to_string(i) + ".epub", "Newcomer " + std::to_string(i) + "\nTerry Pratchett\nDiscworld");
+  }
+  ASSERT_EQ(build(often), LibraryBuilder::Phase::Done);
+  EXPECT_EQ(catalog_.calls, 45);
+  check(195);
 }
 
 TEST_F(LibraryBuilderTest, AnAuthorWrittenSurnameFirstInOneBookIsOneAuthor) {
@@ -376,6 +414,39 @@ TEST_F(LibraryBuilderTest, AuthorsArePublishedAsTheyAreResolved) {
   EXPECT_GE(publishes, 4) << "the first publish, then one per resolved book";
 }
 
+// The screen was left, a book opened: what is on the card then says that the build had more to do, and the next one
+// looks up only that.
+TEST_F(LibraryBuilderTest, ABuildLeftBeforeItsEndIsGoneOnWith) {
+  for (int i = 0; i < 30; ++i) file("Books/b" + std::to_string(i) + ".epub");
+  auto often = config();
+  often.republishEvery = 10;
+  {
+    LibraryBuilder builder(often);
+    BuildArena framebuffer(48000);
+    while (!builder.finished() && builder.resolved() < 25) builder.step(&framebuffer);
+  }
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(indexPath()));
+  EXPECT_FALSE(index.finished());
+  index.close();
+  catalog_.calls = 0;
+  ASSERT_EQ(build(often), LibraryBuilder::Phase::Done);
+  EXPECT_EQ(catalog_.calls, 10) << "20 of the 25 were published";
+  ASSERT_TRUE(index.open(indexPath()));
+  EXPECT_TRUE(index.finished());
+}
+
+// A book that cannot be read is no reason to build at every visit.
+TEST_F(LibraryBuilderTest, ABuildThatTriedEveryBookIsFinished) {
+  file("Books/damaged.epub");
+  catalog_.unreadable.insert("damaged.epub");
+  ASSERT_EQ(build(config()), LibraryBuilder::Phase::Done);
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(indexPath()));
+  EXPECT_TRUE(index.finished());
+  EXPECT_EQ(authorNames(), (std::vector<std::string>{"<pending> x1"}));
+}
+
 // The header's "Indexing n/m" during a build: m stays the number of books the build set out to
 // resolve, and n climbs to it.
 TEST_F(LibraryBuilderTest, TheResolveCountClimbsToAFixedTotal) {
@@ -426,7 +497,7 @@ TEST_F(LibraryBuilderTest, TheWorkingFilesAreRemovedWhenDone) {
   file("Books/Mort.epub");
   ASSERT_EQ(build(config()), LibraryBuilder::Phase::Done);
   EXPECT_TRUE(fs::exists(indexPath()));
-  for (const char* name : {"stage.bin", "paths.bin", "records.bin", "names.bin"}) {
+  for (const char* name : {"stage.bin", "paths.bin", "records.bin", "names.bin", "texts.bin", "textindex.bin"}) {
     EXPECT_FALSE(fs::exists(workDir() + "/" + name)) << name;
   }
 }

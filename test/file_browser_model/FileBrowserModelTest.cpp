@@ -13,6 +13,7 @@
 #include <FileBrowserModel.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
+#include <LibraryBuilder.h>
 #include <LibraryFreshness.h>
 #include <LibraryOrder.h>
 #include <RecentBooksStore.h>
@@ -23,6 +24,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <new>
 #include <set>
 #include <string>
@@ -168,6 +170,33 @@ class FileBrowserModelTest : public ::testing::Test {
       snprintf(name, sizeof(name), "Some Author - A Title Of Ordinary Length %04zu.epub", i);
       file(name);
     }
+  }
+
+  // Builds the book index of what is under `root`. `says` gives a book's title, author and series by its filename.
+  using Says = std::map<std::string, std::string>;
+  void buildIndex(const Says& says, const uint16_t maxBooks = library::MAX_BOOKS) const {
+    LibraryBuilder::Config config;
+    config.root = root;
+    config.maxBooks = maxBooks;
+    config.resolveAll = true;  // `says` counts, not what an index before gave
+    config.isBook = &FileBrowserModel::isBookName;
+    config.resolve = [](void* user, const std::string& path, uint32_t, LibraryBuilder::Details& out, BuildArena*) {
+      const auto& texts = *static_cast<const Says*>(user);
+      const auto text = texts.find(path.substr(path.rfind('/') + 1));
+      if (text != texts.end()) out.searchText = text->second;
+      return true;
+    };
+    config.resolveUser = const_cast<Says*>(&says);
+    LibraryBuilder builder(std::move(config));
+    BuildArena framebuffer(48000);
+    while (!builder.finished()) builder.step(&framebuffer);
+    ASSERT_EQ(builder.phase(), LibraryBuilder::Phase::Done);
+  }
+
+  static std::vector<std::string> rowsOf(FileBrowserModel& model) {
+    std::vector<std::string> rows;
+    for (size_t i = 0; i < model.entryCount(); ++i) rows.push_back(model.entryName(i));
+    return rows;
   }
 
   // The peak the shim's own listing of `path` costs: what a loop that only reads the directory needs.
@@ -911,6 +940,233 @@ TEST_F(FileBrowserModelTest, ASearchInTheFolderPickerLeavesTheResultsBelowAlone)
   EXPECT_EQ(library.entryCount(), 200u);
   EXPECT_EQ(library.entryName(0), first);
   EXPECT_EQ(library.entryName(199), last);
+}
+
+// A book is found by its title or author where its filename tells neither, and its row says what it is.
+TEST_F(FileBrowserModelTest, SearchingEverywhereFindsBooksByTitleAndAuthor) {
+  file("classics/pg1342.epub");
+  file("classics/pg768.epub");
+  file("letters/Austen, Jane - Letters.epub");
+  buildIndex({{"pg1342.epub", "Pride and Prejudice\nJane Austen"},
+              {"pg768.epub", "Wuthering Heights\nEmily Brontë"},
+              {"Austen, Jane - Letters.epub", "Letters\nJane Austen"}});
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  model.searchEverywhere("austen");
+  EXPECT_EQ(rowsOf(model), (std::vector<std::string>{"classics/pg1342.epub", "letters/Austen, Jane - Letters.epub"}))
+      << "each book once";
+  EXPECT_EQ(model.foundAs(0), "Pride and Prejudice \u00b7 Jane Austen");
+  EXPECT_EQ(model.foundAs(1), "") << "its name says it";
+  EXPECT_EQ(model.entryFullPath(0), root + "/classics/pg1342.epub");
+  EXPECT_EQ(model.findEntry("classics/pg1342.epub"), 0u);
+  EXPECT_EQ(model.findEntry("letters/Austen, Jane - Letters.epub"), 1u);
+  EXPECT_EQ(model.findEntry("nowhere.epub"), 2u);
+  EXPECT_FALSE(model.cutOffAt().has_value());
+
+  model.searchEverywhere("bronte heights");
+  EXPECT_EQ(rowsOf(model), (std::vector<std::string>{"classics/pg768.epub"}));
+  model.clearSearch();
+  EXPECT_EQ(searchFiles(), 0u);
+  EXPECT_FALSE(model.index().isOpen());
+}
+
+TEST_F(FileBrowserModelTest, ASearchByTitleStaysBelowTheFolderItWasRunIn) {
+  file("a/one.epub");
+  file("ab/two.epub");
+  file("a/deep/three.epub");
+  buildIndex({{"one.epub", "Match"}, {"two.epub", "Match"}, {"three.epub", "Match"}});
+  FileBrowserModel model;
+  model.setPath(root + "/a");
+  model.load();
+  model.searchEverywhere("match");
+  const auto rows = rowsOf(model);
+  EXPECT_EQ(std::set<std::string>(rows.begin(), rows.end()), (std::set<std::string>{"one.epub", "deep/three.epub"}));
+}
+
+// The index may be older than the card.
+TEST_F(FileBrowserModelTest, ABookDeletedSinceTheIndexWasBuiltIsNotFound) {
+  file("a/one.epub");
+  file("a/two.epub");
+  buildIndex({{"one.epub", "Match"}, {"two.epub", "Match"}});
+  fs::remove(fs::path(root) / "a/one.epub");
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  model.searchEverywhere("match");
+  EXPECT_EQ(rowsOf(model), (std::vector<std::string>{"a/two.epub"}));
+}
+
+// The Library builds a stale index again while the results show, and they take what it has then.
+TEST_F(FileBrowserModelTest, ASearchTakesUpAnIndexBuiltWhileItShows) {
+  file("a/one.epub");
+  file("a/a match by name.epub");
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  model.searchEverywhere("match");
+  EXPECT_EQ(rowsOf(model), (std::vector<std::string>{"a/a match by name.epub"})) << "there is no index yet";
+  EXPECT_TRUE(model.searchesIndex());
+  model.releaseIndex();
+  buildIndex({{"one.epub", "Match"}});
+  model.refreshSearch();
+  EXPECT_EQ(rowsOf(model), (std::vector<std::string>{"a/one.epub", "a/a match by name.epub"}));
+  model.refreshSearch();
+  EXPECT_EQ(model.entryCount(), 2u);
+
+  model.clearSearch();
+  model.setFilter("match");
+  EXPECT_EQ(model.entryCount(), 0u) << "neither book is in this folder itself";
+  model.setPath(root + "/a");
+  model.load();
+  EXPECT_FALSE(model.searchesIndex());
+  model.setFilter("match");
+  EXPECT_EQ(model.entryCount(), 2u);
+
+  // The same for a search in the folder, which has nothing to do for an index that finds no other books here.
+  model.releaseIndex();
+  file("a/two.epub");
+  file("b/three.epub");
+  model.load();
+  buildIndex({{"one.epub", "Match"}, {"three.epub", "Match"}});
+  model.refreshSearch();
+  EXPECT_EQ(rowsOf(model), (std::vector<std::string>{"a match by name.epub", "one.epub"}));
+  model.releaseIndex();
+  buildIndex({{"one.epub", "Match"}, {"two.epub", "Match"}, {"three.epub", "Match"}});
+  model.refreshSearch();
+  EXPECT_EQ(rowsOf(model), (std::vector<std::string>{"a match by name.epub", "one.epub", "two.epub"}));
+  model.releaseIndex();
+  buildIndex({});
+  model.refreshSearch();
+  EXPECT_EQ(rowsOf(model), (std::vector<std::string>{"a match by name.epub"}));
+}
+
+// A folder's rows keep their order, whichever way each was found, across more of them than are compared at a time.
+TEST_F(FileBrowserModelTest, ASearchInAFolderFindsBooksByTitleInTheFoldersOrder) {
+  Says says;
+  char name[64];
+  for (int i = 0; i < 300; ++i) {
+    snprintf(name, sizeof(name), i % 50 == 7 ? "b%03d match.epub" : "b%03d.epub", i);
+    file(name);
+    if (i % 3 == 0) says[name] = "Match " + std::to_string(i);
+  }
+  file("match folder/b001.epub");
+  file("match folder/other.epub");
+  says["other.epub"] = "Match in another folder";
+  buildIndex(says);
+  for (const bool indexed : {false, true}) {
+    FileIndex::failOpen = !indexed;
+    FileBrowserModel model;
+    model.setPath(root);
+    model.load();
+    model.setFilter("match");
+    std::vector<std::string> expected = {"match folder/"};
+    for (int i = 0; i < 300; ++i) {
+      const bool byName = i % 50 == 7;
+      snprintf(name, sizeof(name), byName ? "b%03d match.epub" : "b%03d.epub", i);
+      if (byName || i % 3 == 0) expected.emplace_back(name);
+    }
+    auto rows = rowsOf(model);
+    if (indexed) {  // the fake index keeps the order the host's folder has
+      std::sort(rows.begin(), rows.end());
+      std::sort(expected.begin(), expected.end());
+    }
+    EXPECT_EQ(rows, expected) << "indexed " << indexed;
+    model.setFilter("");
+    EXPECT_EQ(model.entryCount(), 301u);
+    EXPECT_FALSE(model.index().isOpen());
+  }
+}
+
+// All files and the pickers list files, not books.
+// A folder is opened as its path is written in a book's record or a download setting, which need not be the card's own
+// spelling. The index has that one.
+TEST_F(FileBrowserModelTest, ASearchByTitleTakesAFolderInAnyCase) {
+  Says says;
+  says["pg1342.epub"] = "Pride and Prejudice";
+  file("Shelf/pg1342.epub");
+  file("Shelf/pg11.epub");
+  buildIndex(says);
+  fs::rename(root + "/Shelf", root + "/shelf");
+  fs::create_directory_symlink(root + "/shelf", root + "/Shelf");  // the card has one folder under both names
+
+  FileBrowserModel model;
+  model.setPath(root + "/shelf");
+  model.load();
+  model.setFilter("prejudice");
+  EXPECT_EQ(rowsOf(model), std::vector<std::string>{"pg1342.epub"});
+
+  ASSERT_FALSE(model.searchEverywhere("prejudice"));
+  EXPECT_EQ(rowsOf(model), std::vector<std::string>{"pg1342.epub"});
+}
+
+TEST_F(FileBrowserModelTest, OnlyTheLibrarySearchesByTitle) {
+  file("one.epub");
+  buildIndex({{"one.epub", "Match"}});
+  FileBrowserModel model(FileBrowserModel::Mode::AllFiles);
+  model.setPath(root);
+  model.load();
+  model.setFilter("match");
+  EXPECT_EQ(model.entryCount(), 0u);
+  model.setFilter("");
+  model.searchEverywhere("match");
+  EXPECT_EQ(model.entryCount(), 0u);
+  EXPECT_FALSE(model.searchesIndex());
+}
+
+TEST_F(FileBrowserModelTest, ABookFoundByTitleIsFollowedWhenItMovesAndGoesWhenItIsDeleted) {
+  file("a/one.epub");
+  file("a/two.epub");
+  buildIndex({{"one.epub", "Match one\nSomebody"}, {"two.epub", "Match two\nSomebody"}});
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  model.searchEverywhere("match");
+  ASSERT_EQ(model.entryCount(), 2u);
+  const size_t one = model.findEntry("a/one.epub");
+  model.resultMoved(root + "/a/one.epub", root + "/done/one.epub");
+  EXPECT_EQ(model.entryName(one), "done/one.epub");
+  EXPECT_EQ(model.foundAs(one), "Match one \u00b7 Somebody");
+  model.resultMoved(root + "/a/two.epub", "");
+  EXPECT_EQ(rowsOf(model), (std::vector<std::string>{"done/one.epub"}));
+}
+
+// More books than the index holds: one it left out may match.
+TEST_F(FileBrowserModelTest, ASearchSaysWhenTheIndexLeftBooksOut) {
+  for (int i = 0; i < 5; ++i) file("a/b" + std::to_string(i) + ".epub");
+  Says says;
+  for (int i = 0; i < 5; ++i) says["b" + std::to_string(i) + ".epub"] = "Match";
+  buildIndex(says, /*maxBooks=*/3);
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  model.searchEverywhere("match");
+  EXPECT_EQ(model.entryCount(), 3u);
+  EXPECT_EQ(model.cutOffAt(), 3u);
+  model.clearSearch();
+  model.setPath(root + "/a");
+  model.load();
+  EXPECT_FALSE(model.cutOffAt().has_value());
+  model.setFilter("match");
+  EXPECT_EQ(model.cutOffAt(), 3u);
+}
+
+TEST_F(FileBrowserModelTest, ASearchByTitleIsStoppedWhenAsked) {
+  Says says;
+  for (int i = 0; i < 20; ++i) {
+    const std::string name = "b" + std::to_string(i) + ".epub";
+    file("a/" + name);
+    says[name] = "Match";
+  }
+  file("a/match by name.epub");
+  buildIndex(says);
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  int asked = 0;
+  EXPECT_TRUE(model.searchEverywhere("match", [](void* count) { return ++*static_cast<int*>(count) > 5; }, &asked));
+  EXPECT_EQ(model.entryCount(), 5u);
+  EXPECT_EQ(model.cutOffAt(), 5u);
 }
 
 // New and Authors list the books of the index, and that holds no more than library::MAX_BOOKS of them.

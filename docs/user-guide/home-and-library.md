@@ -139,19 +139,21 @@ Files and folders can be sorted by **name**, **date**, **size**, or **type**, in
 
 ### Searching for Books
 
-Open the options menu on the **Books** tab (hold **Right**, or long-press a row on a touch screen) and choose **Search** or **Search all folders**, type part of the filename, and press **OK**:
+Open the options menu on the **Books** tab (hold **Right**, or long-press a row on a touch screen) and choose **Search** or **Search all folders**, type a part of the title, of an author's name, of the series or of the filename, and press **OK**:
 
-- **Search** narrows the folder you are currently in to filenames that contain what you typed (case-insensitive across Latin, Greek and Cyrillic). The search text is shown in the header.
-- **Search all folders** searches the current folder and every subfolder below it, listing each match with its relative path (for example `Wonderland/alice-illustrated`) so books in different folders can be told apart. Selecting a match opens it where it lives, and **Go to folder** in its options menu opens the folder that holds it with the book selected.
+- **Search** narrows the folder you are currently in to the books that match. The search text is shown in the header.
+- **Search all folders** searches the current folder and every subfolder below it. Books found by their title, author or series come first, each with its title, its author and where it is (for example `Pride and Prejudice · Jane Austen · classics/pg1342`), then those found by their filename, with their path (`Wonderland/alice-illustrated`). Selecting a match opens it where it lives, and **Go to folder** in its options menu opens the folder that holds it with the book selected.
+- In a title, an author's name and a series, neither case nor accents matter (`bronte` finds Brontë), and several words may be anywhere in them, in any order: `pratchett guards` finds *Guards! Guards!* by Terry Pratchett. A filename has to contain what you typed as you typed it, in either case.
+- Titles, authors and series come from the index that the [New and Authors](#recent-new-and-authors-tabs) tabs use. When it is not up to date, a search brings it up to date while the results show: the header says **Indexing**, and books are added to the list as they are read. On a large card the first time takes several minutes. You can open a book meanwhile; the next search goes on from there.
 - Every match is listed, however many there are. **Search all folders** looks into every folder, which takes up to half a minute on a card with a few thousand books: press **Back** to stop it and see what it has found so far.
-- A number with a plus sign in the header (`64+`) means that there may be more than is listed: the search was stopped, the SD card is full, a folder on it could not be read to its end, or a folder lies more than eight levels down.
+- A number with a plus sign in the header (`64+`) means that there may be more than is listed: the search was stopped, the SD card is full, a folder on it could not be read to its end, a folder lies more than eight levels down, or the card holds more than the 2,000 books the index takes.
 - **Back** ends a search; so does changing folder. **Clear search** in the folder's options menu does the same.
-- The card is searched on demand rather than indexed in advance, so results always reflect what is on the card, including files copied over USB. **Show Hidden Files** applies to search as it does to browsing.
+- Filenames are looked up on the card itself, so a book copied over USB a moment ago is found by its filename at once. **Show Hidden Files** applies to search as it does to browsing.
 - Looking for words *inside* an open EPUB instead? See **[Searching the Book](reading.md#searching-the-book)**.
 
 | Options menu (`Search` / `Search all folders`) | `Search all folders` results |
 | --- | --- |
-| <img src="../images/library/options-search.png" width="240" height="360" alt="The Library options menu on an Xteink X3 showing File Visibility toggles and Utilities actions including Mark as read, Info, Move to folder, New Folder, Search and Search all folders."> | <img src="../images/library/search-all-folders.png" width="240" height="360" alt="Search all folders results in Classics on an Xteink X3 showing Wonderland/alice-illustrated with its subfolder path alongside Austen, Jane - Pride and Prejudice."> |
+| <img src="../images/library/options-search.png" width="240" height="360" alt="The Library options menu on an Xteink X3 showing File Visibility toggles and Utilities actions including Mark as read, Info, Move to folder, New Folder, Search and Search all folders."> | <img src="../images/library/search-all-folders.png" width="240" height="360" alt="Search all folders results for austen in Classics on an Xteink X3: Pride and Prejudice · Jane Austen · pg1342, found by its author, above Austen, Jane - Persuasion, found by its filename."> |
 
 ### Large Folders
 

@@ -133,7 +133,7 @@ void FoundRows::cutTo(const size_t count) {
 
 // ---- FoundPaths --------------------------------------------------------------------------------
 //
-// A path is a u16 length and its bytes.
+// A row is its Lengths, its path's bytes and its note's.
 
 void FoundPaths::clear() {
   starts_.clear();
@@ -173,15 +173,19 @@ bool FoundPaths::put(const void* bytes, size_t length) {
   return true;
 }
 
-void FoundPaths::add(const std::string_view path) {
-  if (failed_ || starts_.cut() || path.size() > UINT16_MAX) return;
+bool FoundPaths::putRow(const std::string_view path, const std::string_view note) {
+  const Lengths lengths{static_cast<uint16_t>(path.size()), static_cast<uint16_t>(note.size())};
+  return put(&lengths, sizeof(lengths)) && put(path.data(), path.size()) && put(note.data(), note.size());
+}
+
+void FoundPaths::add(const std::string_view path, const std::string_view note) {
+  if (failed_ || starts_.cut() || path.size() > UINT16_MAX || note.size() > UINT16_MAX) return;
   if (!open_) {
     open_ = openForWrite(path_, file_);
     block_ = makeUniqueNoThrow<uint8_t[]>(kBlock);  // without it, a path at a time
   }
   const uint32_t start = onCard_ + blockBytes_;
-  const auto length = static_cast<uint16_t>(path.size());
-  if (!open_ || !put(&length, sizeof(length)) || !put(path.data(), length)) {
+  if (!open_ || !putRow(path, note)) {
     failed_ = true;
     return;
   }
@@ -201,34 +205,43 @@ void FoundPaths::finish() {
   size_t whole = starts_.size();
   while (whole > 0) {
     const uint32_t start = starts_.at(whole - 1);
-    uint16_t length = 0;
-    if (start == FoundRows::kNone || start + sizeof(length) <= onCard_) {
-      if (!openRow(whole - 1, length)) {
+    Lengths lengths{};
+    if (start == FoundRows::kNone || start + sizeof(lengths) <= onCard_) {
+      if (!openRow(whole - 1, lengths)) {
         whole = 0;
         break;
       }
-      if (start + sizeof(length) + length <= onCard_) break;
+      if (start + sizeof(lengths) + lengths.path + lengths.note <= onCard_) break;
     }
     --whole;
   }
   starts_.cutTo(whole);
 }
 
-bool FoundPaths::openRow(const size_t row, uint16_t& length) {
+bool FoundPaths::openRow(const size_t row, Lengths& lengths) {
   const uint32_t start = starts_.at(row);
   return start != FoundRows::kNone && file_.seekSet(start) &&
-         file_.read(&length, sizeof(length)) == static_cast<int>(sizeof(length));
+         file_.read(&lengths, sizeof(lengths)) == static_cast<int>(sizeof(lengths));
 }
 
-std::string FoundPaths::at(const size_t row) {
-  uint16_t length = 0;
-  if (!openRow(row, length)) return "";
+std::string FoundPaths::readText(const uint16_t length) {
   if (length >= kSmallText && !heapHasBlockFor(length + 1u)) {
     LOG_ERR(kTag, "No room for a path of %u bytes", static_cast<unsigned>(length));
     return "";
   }
-  std::string path(length, '\0');
-  return file_.read(path.data(), length) == static_cast<int>(length) ? path : "";
+  std::string text(length, '\0');
+  return file_.read(text.data(), length) == static_cast<int>(length) ? text : "";
+}
+
+std::string FoundPaths::at(const size_t row) {
+  Lengths lengths{};
+  return openRow(row, lengths) ? readText(lengths.path) : "";
+}
+
+std::string FoundPaths::noteAt(const size_t row) {
+  Lengths lengths{};
+  if (!openRow(row, lengths) || lengths.note == 0 || !file_.seekCur(lengths.path)) return "";
+  return readText(lengths.note);
 }
 
 bool FoundPaths::are(std::string_view path) {
@@ -243,9 +256,9 @@ bool FoundPaths::are(std::string_view path) {
 
 size_t FoundPaths::find(const std::string_view path) {
   for (size_t row = 0; row < size(); ++row) {
-    uint16_t length = 0;
-    if (!openRow(row, length)) break;  // the card gives nothing: not asked for each row
-    if (length == path.size() && are(path)) return row;
+    Lengths lengths{};
+    if (!openRow(row, lengths)) break;  // the card gives nothing: not asked for each row
+    if (lengths.path == path.size() && are(path)) return row;
   }
   return size();
 }
@@ -253,9 +266,9 @@ size_t FoundPaths::find(const std::string_view path) {
 // The new path goes behind the others; the old one's bytes stay unused.
 void FoundPaths::replace(const size_t row, const std::string_view path) {
   if (row >= size() || path.size() > UINT16_MAX) return;
-  const auto length = static_cast<uint16_t>(path.size());
+  const std::string note = noteAt(row);
   const uint32_t start = onCard_;
-  if (!file_.seekSet(start) || !put(&length, sizeof(length)) || !put(path.data(), length)) {
+  if (!file_.seekSet(start) || !putRow(path, note)) {
     LOG_ERR(kTag, "Row %u could not be written", static_cast<unsigned>(row));
     return;
   }

@@ -37,7 +37,7 @@ turns pages with anti-aliasing faster; without anti-aliasing the two turn pages 
 back after 1.4 s, a second sooner than CrossPoint (2.2 s without a Full install). On the X4, the X4 Pro and the
 BOOX Picco both were last measured in November 2026 ([measured](#measured-speed-and-memory)).
 
-**CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, a font
+**CrossPoint is ahead on** highlights and clippings, plugins on the device, a font
 of your choice in the menus, guide lines under the text, file rename
 and multi-delete on the device, and 34 interface languages. It runs on seven boards Witch Reader does not support
 (M5Stack PaperMono, PaperS3 and M5Paper v1.1, Metalio E-Ink 4 and 4 Plus, Waveshare ESP32-S3-ePaper-3.97 and OnePage
@@ -141,7 +141,7 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Next page drawn while you read | ✅ | ⚠️ on the X4 Pro, X4 Classic and EEGO A4; elsewhere only its glyphs are prepared |
 | Next chapter laid out in the background | ✅ up to about 50 pages ahead, in reading pauses | ❌ the current chapter is laid out while you read it |
 | Library index | ✅ New and Authors tabs, up to 2,000 books | ✅ Added, Title and Author tabs, up to 4,096 books |
-| Search | ⚠️ by file name, in one folder or all | ✅ indexed title and author search |
+| Search | ✅ by title, author, series and file name, in one folder or all | ✅ indexed title and author search |
 | Cover grid in the Library | ✅ in every tab | ❌ text lists; covers on the Home screen only |
 | Folder sorting | ✅ name, date, size or type | ⚠️ folders by name only; the Library tabs sort by title, author or date added |
 | File actions on the device | ✅ move, new folder, mark read, info, set as sleep image | ✅ delete several at once, rename, move |

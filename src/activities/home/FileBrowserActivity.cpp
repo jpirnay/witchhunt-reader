@@ -56,16 +56,17 @@ void sayOverList(const char* text, const ToggleNotice::Stays stays = ToggleNotic
   ToggleNotice::showMessage(text, stays, /*afterFrame=*/true);
 }
 
-// The builder's resolver: the author the book lists already show, from details.bin when it is there
+// The builder's resolver: what the book lists already show, from details.bin when it is there
 // and from the book (and its sidecar) when not. False -- try again next build -- when that parse
 // could not run just now.
-bool resolveAuthor(void*, const std::string& path, const uint32_t size, LibraryBuilder::Author& out,
-                   BuildArena* scratch) {
+bool resolveDetails(void*, const std::string& path, const uint32_t size, LibraryBuilder::Details& out,
+                    BuildArena* scratch) {
   BookDetails details;
   if (!BookDetailsLookup::cached(path, size, details) && !BookDetailsLookup::parse(path, size, details, scratch)) {
     return false;
   }
-  out.name = std::move(details.primaryAuthor);
+  out.searchText = library::searchText(details.title, details.author, details.series);
+  out.author = std::move(details.primaryAuthor);
   out.fileAs = std::move(details.authorSort);
   return true;
 }
@@ -278,8 +279,7 @@ FileBrowserActivity::CoverGrid FileBrowserActivity::coverGrid() const {
 }
 
 std::string FileBrowserActivity::headerStatus() const {
-  const Mode mode = model.getMode();
-  if (indexing && (mode == Mode::Added || mode == Mode::Authors)) {  // their rows are still arriving
+  if (indexing && showsIndex()) {  // rows are still arriving
     std::string status = tr(STR_INDEXING);
     const uint16_t total = indexTotal;
     if (total > 0) status += " " + std::to_string(indexResolved.load()) + "/" + std::to_string(total);
@@ -999,6 +999,10 @@ void FileBrowserActivity::materializeListWindow() {
     const uint16_t index = static_cast<uint16_t>(windowFirst + offset);
     const std::string entry = model.entryName(index);
     windowLabels[offset] = rowName(entry);
+    // Found by its title or author, which its filename may not tell.
+    if (const std::string found = model.foundAs(index); !found.empty()) {
+      windowLabels[offset] = utf8NfcNorm(found) + " \u00b7 " + windowLabels[offset];
+    }
     windowSubtitles[offset].clear();
     windowValues[offset].clear();
     // An author: its name, unbracketed -- it is not a folder -- and how many books it has.
@@ -1033,16 +1037,16 @@ void FileBrowserActivity::buildScreen(UiScreen& screen) {
 
   if (listCount() == 0) {
     fui::TextAreaProps empty;
-    // New and Authors are empty until the first build publishes: say that one is under way.
+    // New and Authors are empty until the first build publishes, and a search may find more then: say that one is
+    // under way.
     const Mode mode = model.getMode();
-    const bool fromIndex = mode == Mode::Added || mode == Mode::Authors;
     if (model.resultsLost()) {
       empty.text = tr(STR_SD_CARD_ERROR);
     } else if (mode == Mode::PickFirmware) {
       empty.text = tr(STR_NO_BIN_FILES);
     } else if (mode == Mode::Recents) {
       empty.text = tr(STR_NO_RECENT_BOOKS);
-    } else if (fromIndex && indexing) {
+    } else if (indexing && showsIndex()) {
       empty.text = tr(STR_INDEXING);
     } else if (mode == Mode::Added) {
       empty.text = tr(STR_NO_NEW_BOOKS);
@@ -1386,6 +1390,7 @@ void FileBrowserActivity::startSearch(const bool everywhere) {
           if (model.searchEverywhere(kb.text, backPressed, &mappedInput)) buttonEvents.drain();
           resetNavigation(0);
         }
+        startLibraryBuildIfStale();
         requestUpdate();
       });
 }
@@ -1439,6 +1444,7 @@ void FileBrowserActivity::applyFilter(const std::string& query) {
     model.setFilter(query);
     resetNavigation(0);
   }
+  startLibraryBuildIfStale();
   requestUpdate();
 }
 
@@ -1714,8 +1720,14 @@ int FileBrowserActivity::listCount() const {
   return static_cast<int>(std::min(model.entryCount(), static_cast<size_t>(std::numeric_limits<uint16_t>::max())));
 }
 
+// The rows come from the book index: New and Authors, and a search in Books.
+bool FileBrowserActivity::showsIndex() const {
+  const Mode mode = model.getMode();
+  return mode == Mode::Added || mode == Mode::Authors || model.searchesIndex();
+}
+
 void FileBrowserActivity::startLibraryBuildIfStale() {
-  if (model.getMode() != Mode::Added && model.getMode() != Mode::Authors) return;
+  if (!showsIndex()) return;
   if (libraryBuilder || !LibraryFreshness::stale(model.index())) return;
   startLibraryBuild(/*resolveAll=*/false);
 }
@@ -1734,7 +1746,7 @@ void FileBrowserActivity::startLibraryBuild(const bool resolveAll) {
   config.resolveAll = resolveAll;
   config.showHidden = SETTINGS.showHiddenFiles;
   config.isBook = &FileBrowserModel::isBookName;
-  config.resolve = &resolveAuthor;
+  config.resolve = &resolveDetails;
   config.publishCut = LibraryFreshness::takesCutWalk(model.index());
   libraryBuilder = makeUniqueNoThrow<LibraryBuilder>(std::move(config));
   libraryBuildGeneration = Storage.contentGeneration();
@@ -1749,8 +1761,8 @@ void FileBrowserActivity::startLibraryBuild(const bool resolveAll) {
 // covers wait. The builder resets the lent framebuffer at each step, so the cover loader -- its
 // other user -- is stopped first; and the model's index is let go before a publish replaces it.
 bool FileBrowserActivity::stepLibraryBuild() {
-  // Only New and Authors build: the other tabs keep their rows, and the build waits for them.
-  if (!libraryBuilder || (model.getMode() != Mode::Added && model.getMode() != Mode::Authors)) return false;
+  // Only a list of the index's books builds: the others keep their rows, and the build waits for one of those.
+  if (!libraryBuilder || !showsIndex()) return false;
   // A frame asked for and not drawn yet goes first: a request made in this loop() reaches the render
   // task only when loop() returns, so a step taken now would hold back the frame a key press just
   // asked for (a press during the join of 2,000 books was drawn after the publish that followed).
@@ -1797,7 +1809,11 @@ bool FileBrowserActivity::stepLibraryBuild() {
     RenderLock lock(*this);
     // A step that failed before any publish released nothing: the index is still open to read from.
     if (!keep.isAuthor && keep.name.empty()) keep = selectedRowKey();
-    model.load();
+    if (model.searchesIndex()) {
+      model.refreshSearch();
+    } else {
+      model.load();
+    }
     const int found = rowOf(keep);
     resetNavigation(found >= 0 ? found : std::min(nav.selected.load(), std::max(0, listCount() - 1)));
   }

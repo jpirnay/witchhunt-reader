@@ -11,22 +11,23 @@
 #include "LibraryFormat.h"
 
 // Builds the book index a step at a time (docs/design/library-index.md, "Building"): walks the card,
-// joins what it found with the previous index, publishes, then resolves the books whose author is not
-// known yet, publishing again every so often so the Authors tab fills in as it goes.
+// joins what it found with the previous index, publishes, then resolves the books whose author or
+// search text is not known yet, publishing again every so often so the Authors tab fills in as it goes.
 //
 // A step is one bounded piece of work, so the screen hosting it stays responsive: a few dozen
-// directory entries, the join, a publish, or one book's author. Every phase but the walk needs the
+// directory entries, the join, a publish, or one book's details. Every phase but the walk needs the
 // lent framebuffer as `arena`, and resets it; without one it waits. The walk holds only the folders
 // it is in and their metadata sidecars, 8 bytes each and at most MAX_SIDECARS per folder.
 class LibraryBuilder {
  public:
-  struct Author {
-    std::string name;    // the primary author; "" for a book without one
-    std::string fileAs;  // its opf:file-as; "" when the book gives none
+  struct Details {
+    std::string author;        // the primary author; "" for a book without one
+    std::string fileAs;        // its opf:file-as; "" when the book gives none
+    std::string searchText{};  // library::searchText(); "" for a book that says nothing of itself
   };
-  // Looks up a book's author. False when that cannot be done just now (for want of memory, most
+  // Looks up a book's details. False when that cannot be done just now (for want of memory, most
   // likely): the book stays pending and the next build asks again. `scratch` is the arena, reset.
-  using Resolver = bool (*)(void* user, const std::string& path, uint32_t size, Author& out, BuildArena* scratch);
+  using Resolver = bool (*)(void* user, const std::string& path, uint32_t size, Details& out, BuildArena* scratch);
 
   struct Config {
     std::string root = "/";
@@ -96,6 +97,10 @@ class LibraryBuilder {
   void publish(BuildArena& arena);
   void resolveStep(BuildArena& arena);
   bool openResolveFiles();
+  // Moves cursor_ to the next book with something to look up, its record into `record`; found_ when there is none.
+  // False when the card does not give the working files.
+  bool findPending(BuildArena& arena, library::BookRecord& record);
+  bool recordText(uint16_t at, const std::string& text);
   void closeResolveFiles();
   void removeWorkingFiles() const;
   void fail(const char* what);
@@ -112,7 +117,11 @@ class LibraryBuilder {
   HalFile paths_;
   HalFile records_;
   HalFile names_;
+  HalFile texts_;
+  HalFile textIndex_;
   uint32_t pathsBytes_ = 0;
+  uint32_t carriedTextBytes_ = 0;
+  uint32_t textsBytes_ = 0;  // with what this build looked up
   uint32_t buildGen_ = 0;
   uint16_t found_ = 0;
   uint16_t pending_ = 0;

@@ -207,11 +207,14 @@ void LibraryBuilder::join(BuildArena& arena) {
   in.resolveAll = config_.resolveAll;
   in.recordsPath = work("records.bin");
   in.namesPath = work("names.bin");
+  in.textsPath = work("texts.bin");
+  in.textIndexPath = work("textindex.bin");
   LibraryJoin::Result result;
   if (!LibraryJoin::join(in, arena, result)) return fail("join");
   pending_ = result.pending;
   toResolve_ = result.pending;
   buildGen_ = result.buildGen;
+  carriedTextBytes_ = textsBytes_ = result.textsBytes;
   phase_ = Phase::Publish;
 }
 
@@ -220,15 +223,19 @@ void LibraryBuilder::publish(BuildArena& arena) {
   in.recordsPath = work("records.bin");
   in.pathsPath = work("paths.bin");
   in.namesPath = work("names.bin");
+  in.textsPath = work("texts.bin");
+  in.textIndexPath = work("textindex.bin");
+  in.carriedTextBytes = carriedTextBytes_;
   in.bookCount = found_;
   in.buildGen = buildGen_;
   in.acceptRules = library::acceptRules(config_.showHidden);
   in.partial = partial_;
+  in.unfinished = pending_ > 0 && cursor_ < found_;
   in.newestFolderDate = newestFolderDate_;
   if (!LibraryPublish::publish(in, arena, config_.indexPath)) return fail("publish");
   published_ = true;
   sincePublish_ = 0;
-  if (pending_ > 0 && cursor_ < found_) {
+  if (in.unfinished) {
     phase_ = Phase::Resolve;
     return;
   }
@@ -239,45 +246,70 @@ void LibraryBuilder::publish(BuildArena& arena) {
 bool LibraryBuilder::openResolveFiles() {
   if (!Storage.openFileForUpdate("LIB", work("records.bin"), records_) ||
       !Storage.openFileForRead("LIB", work("paths.bin"), paths_) ||
-      !Storage.openFileForUpdate("LIB", work("names.bin"), names_)) {
+      !Storage.openFileForUpdate("LIB", work("names.bin"), names_) ||
+      !Storage.openFileForUpdate("LIB", work("texts.bin"), texts_) ||
+      !Storage.openFileForUpdate("LIB", work("textindex.bin"), textIndex_)) {
     return false;
   }
   resolveOpen_ = true;
-  return names_.seek(names_.fileSize());  // names are appended
+  return names_.seek(names_.fileSize()) && texts_.seek(textsBytes_);  // both are appended to
 }
 
 void LibraryBuilder::closeResolveFiles() {
   records_.close();
   paths_.close();
   names_.close();
+  texts_.close();
+  textIndex_.close();
   resolveOpen_ = false;
+}
+
+bool LibraryBuilder::findPending(BuildArena& arena, library::BookRecord& record) {
+  // A batch of records a read rather than a card call a record: after a change, nearly every record is a known book to
+  // pass. The arena is reset again for the lookup.
+  arena.reset();
+  library::BookRecord oneRecord{};
+  library::StagedText oneText{};
+  auto* records = arena.allocArray<library::BookRecord>(RESOLVE_SCAN_BATCH);
+  auto* texts = arena.allocArray<library::StagedText>(RESOLVE_SCAN_BATCH);
+  const bool batched = records != nullptr && texts != nullptr;
+  const uint16_t perRead = batched ? RESOLVE_SCAN_BATCH : 1;
+  if (!batched) {
+    records = &oneRecord;
+    texts = &oneText;
+  }
+  while (cursor_ < found_) {
+    const auto n = static_cast<uint16_t>(std::min<uint16_t>(perRead, found_ - cursor_));
+    if (!records_.seek(uint32_t{cursor_} * sizeof(*records)) ||
+        !library::readExact(records_, records, n * sizeof(*records)) ||
+        !textIndex_.seek(uint32_t{cursor_} * sizeof(*texts)) ||
+        !library::readExact(textIndex_, texts, n * sizeof(*texts))) {
+      return false;
+    }
+    for (uint16_t i = 0; i < n; ++i, ++cursor_) {
+      if (records[i].authorHash != library::AUTHOR_PENDING && texts[i].textAt != library::TEXT_PENDING) continue;
+      record = records[i];
+      return true;
+    }
+  }
+  return true;
+}
+
+// Appends a book's search text and notes where it is.
+bool LibraryBuilder::recordText(const uint16_t at, const std::string& text) {
+  if (!library::writeBlobString(texts_, text) ||
+      !textIndex_.seek(uint32_t{at} * sizeof(library::StagedText) + offsetof(library::StagedText, textAt)) ||
+      !library::writeExact(textIndex_, &textsBytes_, sizeof(textsBytes_))) {
+    return false;
+  }
+  textsBytes_ += static_cast<uint32_t>(sizeof(uint16_t) + text.size());
+  return true;
 }
 
 void LibraryBuilder::resolveStep(BuildArena& arena) {
   if (!resolveOpen_ && !openResolveFiles()) return fail("cannot open the working files");
-  // The next pending book, looked for a batch of records a read rather than a card call a record: after
-  // a change, nearly every record is a known book to pass. The arena is reset again for the lookup.
-  arena.reset();
-  library::BookRecord one{};
-  auto* batch = arena.allocArray<library::BookRecord>(RESOLVE_SCAN_BATCH);
-  const uint16_t perRead = batch != nullptr ? RESOLVE_SCAN_BATCH : 1;
-  if (batch == nullptr) batch = &one;
   library::BookRecord record{};
-  bool pendingFound = false;
-  while (cursor_ < found_ && !pendingFound) {
-    const auto n = static_cast<uint16_t>(std::min<uint16_t>(perRead, found_ - cursor_));
-    if (!records_.seek(uint32_t{cursor_} * sizeof(record)) ||
-        !library::readExact(records_, batch, n * sizeof(record))) {
-      return fail("cannot read a record");
-    }
-    uint16_t i = 0;
-    while (i < n && batch[i].authorHash != library::AUTHOR_PENDING) ++i;
-    cursor_ = static_cast<uint16_t>(cursor_ + i);
-    if (i < n) {
-      record = batch[i];
-      pendingFound = true;
-    }
-  }
+  if (!findPending(arena, record)) return fail("cannot read a record");
   if (cursor_ >= found_) {  // every pending book has had its turn
     closeResolveFiles();
     phase_ = Phase::Publish;
@@ -291,17 +323,18 @@ void LibraryBuilder::resolveStep(BuildArena& arena) {
     if (book) size = static_cast<uint32_t>(book.fileSize());
   }
   const uint16_t at = cursor_++;
-  Author author;
+  Details details;
   arena.reset();
-  if (config_.resolve == nullptr || !config_.resolve(config_.resolveUser, path, size, author, &arena)) return;
-  const uint32_t hash = LibraryKeys::authorHash(author.name);
+  if (config_.resolve == nullptr || !config_.resolve(config_.resolveUser, path, size, details, &arena)) return;
+  if (!recordText(at, details.searchText)) return fail("cannot record a search text");
+  const uint32_t hash = LibraryKeys::authorHash(details.author);
   if (!records_.seek(uint32_t{at} * sizeof(record) + offsetof(library::BookRecord, authorHash)) ||
       !library::writeExact(records_, &hash, sizeof(hash))) {
     return fail("cannot patch a record");
   }
   if (hash != library::AUTHOR_UNKNOWN &&
-      !library::appendNameEntry(names_, hash, !author.fileAs.empty(), author.name,
-                                LibraryKeys::authorFilingName(author.name, author.fileAs))) {
+      !library::appendNameEntry(names_, hash, !details.fileAs.empty(), details.author,
+                                LibraryKeys::authorFilingName(details.author, details.fileAs))) {
     return fail("cannot record a name");
   }
   --pending_;
@@ -313,5 +346,7 @@ void LibraryBuilder::resolveStep(BuildArena& arena) {
 }
 
 void LibraryBuilder::removeWorkingFiles() const {
-  for (const char* name : {"stage.bin", "paths.bin", "records.bin", "names.bin"}) Storage.remove(work(name).c_str());
+  for (const char* name : {"stage.bin", "paths.bin", "records.bin", "names.bin", "texts.bin", "textindex.bin"}) {
+    Storage.remove(work(name).c_str());
+  }
 }

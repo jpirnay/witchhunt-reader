@@ -97,6 +97,45 @@ bool carryNames(LibraryIndexReader& previous, const Carry carry, KeyChange* chan
   return out.flush();
 }
 
+// The previous index's search texts, read alongside its records: a second handle on the file, so that neither
+// drops what the other has buffered. Books are asked for in record order, and those in between are passed over.
+class PreviousTexts {
+ public:
+  PreviousTexts(const std::string& path, const LibraryIndexReader& previous, const library::StreamBuffer& buffer)
+      : usable_(previous.hasSearchTexts() && Storage.openFileForRead("LIB", path, file_)) {
+    if (!usable_) return;
+    in_.emplace(file_, buffer.data(), buffer.size());
+    usable_ = in_->seek(previous.searchTextsOff());
+  }
+
+  // False for a book not looked up when that index was built, and for every book after one the card did not give:
+  // they are looked up again.
+  bool read(const uint16_t record, std::string& text) {
+    library::SearchTextEntry entry{};
+    while (usable_) {
+      usable_ = library::readExact(*in_, &entry, sizeof(entry));
+      const bool known = entry.length != library::TEXT_PENDING_LENGTH;
+      const uint16_t length = known ? entry.length : 0;
+      if (!usable_ || length > library::MAX_SEARCH_TEXT) break;
+      if (at_++ < record) {
+        usable_ = in_->seek(in_->position() + length);
+        continue;
+      }
+      text.resize(length);
+      usable_ = library::readExact(*in_, text.data(), length);
+      return usable_ && known;
+    }
+    usable_ = false;
+    return false;
+  }
+
+ private:
+  HalFile file_;
+  bool usable_;
+  std::optional<serialization::BufferedFileReader> in_;
+  uint16_t at_ = 0;
+};
+
 }  // namespace
 
 namespace LibraryJoin {
@@ -145,11 +184,24 @@ bool join(const Input& in, BuildArena& arena, Result& out) {
   }
 
   HalFile recordsFile;
-  if (!Storage.openFileForWrite("LIB", in.recordsPath, recordsFile)) return false;
+  HalFile textsFile;
+  HalFile textIndexFile;
+  if (!Storage.openFileForWrite("LIB", in.recordsPath, recordsFile) ||
+      !Storage.openFileForWrite("LIB", in.textsPath, textsFile) ||
+      !Storage.openFileForWrite("LIB", in.textIndexPath, textIndexFile)) {
+    return false;
+  }
   bool written = false;
   {
     library::StreamBuffer recordsBuffer(arena);
+    library::StreamBuffer knownTextsBuffer(arena);
+    library::StreamBuffer textsBuffer(arena);
+    library::StreamBuffer textIndexBuffer(arena);
     serialization::BufferedFileWriter records(recordsFile, recordsBuffer.data(), recordsBuffer.size());
+    PreviousTexts knownTexts(in.previousPath, previous, knownTextsBuffer);
+    serialization::BufferedFileWriter texts(textsFile, textsBuffer.data(), textsBuffer.size());
+    serialization::BufferedFileWriter textIndex(textIndexFile, textIndexBuffer.data(), textIndexBuffer.size());
+    std::string text;
     const uint32_t newGen = previousGen + 1;
     const uint16_t previousCount = hasPrevious ? previous.header().bookCount : 0;
     uint16_t at = 0;
@@ -159,6 +211,8 @@ bool join(const Input& in, BuildArena& arena, Result& out) {
     if (previousCount > 0 && !previous.book(0, known)) return false;
     bool haveKnown = previousCount > 0;
     bool anyNew = false;
+    uint32_t textOf = UINT32_MAX;  // the previous record `text` was read for
+    bool textKnown = false;
     for (uint16_t i = 0; i < count; ++i) {
       const library::StagedBook& book = staged[i];
       while (haveKnown && known.identity < book.identity) {
@@ -168,18 +222,34 @@ bool join(const Input& in, BuildArena& arena, Result& out) {
       }
       library::BookRecord record{book.identity, library::AUTHOR_PENDING, book.date,
                                  book.pathOff,  book.sidecarSig,         newGen};
+      library::StagedText textEntry{book.pathOff, library::TEXT_PENDING};
       if (haveKnown && known.identity == book.identity) {
         record.firstSeen = known.firstSeen;
         const bool sameSidecar = known.sidecarSig == book.sidecarSig && book.sidecarSig != library::SIDECAR_UNKNOWN;
         if (sameSidecar) record.authorHash = carriedKey(carry, known.authorHash, changes, changeCount);
+        // Two copies of a book share a record's identity: the second finds the text read already.
+        if (sameSidecar && carry != Carry::None) {
+          if (textOf != at) {
+            textKnown = knownTexts.read(at, text);
+            textOf = at;
+          }
+          if (textKnown) {
+            textEntry.textAt = out.textsBytes;
+            if (!library::writeBlobString(texts, text)) return false;
+            out.textsBytes += static_cast<uint32_t>(sizeof(uint16_t) + text.size());
+          }
+        }
       } else {
         anyNew = true;
       }
-      if (record.authorHash == library::AUTHOR_PENDING) ++out.pending;
-      if (!library::writeExact(records, &record, sizeof(record))) return false;
+      if (record.authorHash == library::AUTHOR_PENDING || textEntry.textAt == library::TEXT_PENDING) ++out.pending;
+      if (!library::writeExact(records, &record, sizeof(record)) ||
+          !library::writeExact(textIndex, &textEntry, sizeof(textEntry))) {
+        return false;
+      }
     }
     out.buildGen = (anyNew || !hasPrevious) ? newGen : previousGen;
-    written = records.flush();
+    written = records.flush() && texts.flush() && textIndex.flush();
   }
   return written;
 }

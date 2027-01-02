@@ -7,6 +7,7 @@ add_executable(LibraryIndexTest
   SeriesIndexTest.cpp
   LibraryStalenessTest.cpp
   LibraryPresenceTest.cpp
+  LibrarySearchTest.cpp
   ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryBlob.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryBuilder.cpp
@@ -16,6 +17,7 @@ add_executable(LibraryIndexTest
   ${REPO_ROOT}/lib/LibraryIndex/LibraryOrder.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryPresence.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryPublish.cpp
+  ${REPO_ROOT}/lib/LibraryIndex/LibrarySearch.cpp
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp
   ${REPO_ROOT}/lib/FsHelpers/NaturalSort.cpp
 )

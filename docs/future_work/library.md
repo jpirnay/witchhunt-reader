@@ -50,10 +50,19 @@ when only New or Authors is opened.
 ## Build failures are silent
 
 A build that fails (a write error, out of memory, no framebuffer to lend) logs, without telling the
-reader; it runs again on a later New or Authors visit while a reason to build holds (next item).
+reader; it runs again on a later visit to New or Authors, or at the next search, while a reason to build holds.
 
 - Where: `FileBrowserActivity::stepLibraryBuild`.
 - Next step: show a message once per boot when a build fails.
+
+## Search by title: to measure and to decide
+
+- **Time on a large card** is not measured. On an X3 with 170 books (2027-01-02) the first build after the update took
+  30 s. All their `details.bin` were from before those recorded the book's date, so that each book was opened once; with
+  newer ones the build only reads the files. A search of all folders then took 1.9 s and one in a folder 0.8 s, screen
+  refresh included. Open: 2,000 books, for the search texts read and the check that each book found is still there.
+- **In one folder, in the Filenames view**, a book found by its title shows its filename alone. Search all folders
+  writes the title before it.
 
 ## The walk writes a record per card call
 
@@ -73,24 +82,9 @@ A book whose author cannot be read (a damaged zip: "EOCD signature not found") s
 build looks it up again and publishes once more for it: 9 to 29 s of a rebuild on a 2,000-book card,
 before publishes were buffered.
 
-- Where: `LibraryBuilder::resolveStep` (a failed resolve leaves the record pending), `resolveAuthor`.
+- Where: `LibraryBuilder::resolveStep` (a failed resolve leaves the record pending), `resolveDetails`.
 - Next step: record a lookup that failed for good (not for want of memory) as Unknown author, so it is
   not asked again until its signature changes.
-
-## An interrupted build resumes only after a card change
-
-A build that stops early -- the screen left (opening a book is enough), a failure, no framebuffer to
-lend -- runs again on the next New or Authors visit only if `LibraryFreshness::stale` still finds a
-reason. A build started for a missing index, the other hidden-files setting or Refresh library leaves
-none once it has published: the index is valid, matches the setting, and there is no change marker. The
-authors it had not looked up yet stay under *Not yet indexed* until the card changes. On a first build
-of a large card, leaving before the last author is read leaves Authors that way.
-
-- Where: `FileBrowserActivity::onExit` (its comment says the next visit walks again),
-  `stepLibraryBuild`, `LibraryFreshness::stale`, `LibraryStaleness::Facts`.
-- Next step: make unresolved authors a reason to build. Pending authors file last, so the index's
-  last author record having `library::AUTHOR_PENDING` says so in one read; add a case for it to
-  `test/library_index/LibraryStalenessTest.cpp`.
 
 ## New's covers wait for every author
 

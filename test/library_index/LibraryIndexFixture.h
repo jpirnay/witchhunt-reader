@@ -11,8 +11,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -70,16 +75,84 @@ class LibraryIndexFixture : public ::testing::Test {
             appendString(at("paths.bin"), path),           library::SIDECAR_NONE,           firstSeen};
   }
 
+  // What the book at `path` is found by; a book without one was looked up and says nothing of itself.
+  void says(const std::string& path, const std::string& text, const uint32_t size = 100) {
+    texts_[identityAt(path, size)] = text;
+  }
+  // The book at `path` was not looked up yet.
+  void saysNothingYet(const std::string& path, const uint32_t size = 100) { unasked_.insert(identityAt(path, size)); }
+
+  static uint32_t identityAt(const std::string& path, const uint32_t size = 100) {
+    return LibraryKeys::bookIdentity(path.substr(path.rfind('/') + 1).c_str(), size);
+  }
+
+  // The search texts of `records`, as a join and the lookups after it leave them.
+  void writeTexts(const std::vector<library::BookRecord>& records) const {
+    std::ofstream(at("texts.bin"), std::ios::binary | std::ios::trunc);
+    std::vector<library::StagedText> index;
+    for (const library::BookRecord& record : records) {
+      library::StagedText entry{record.pathOff, library::TEXT_PENDING};
+      if (unasked_.count(record.identity) == 0) {
+        const auto text = texts_.find(record.identity);
+        entry.textAt = appendString(at("texts.bin"), text != texts_.end() ? text->second : std::string());
+      }
+      index.push_back(entry);
+    }
+    writeAll(at("textindex.bin"), index);
+  }
+
+  // Every book's search text in record order, "<pending>" for one not looked up.
+  static std::vector<std::string> textsOf(LibraryIndexReader& index) {
+    std::vector<std::string> texts;
+    uint32_t at = index.searchTextsOff();
+    for (uint16_t i = 0; i < index.header().bookCount; ++i) {
+      library::SearchTextEntry entry{};
+      library::BookRecord record{};
+      std::string text;
+      EXPECT_TRUE(index.searchText(at, entry, text));
+      EXPECT_TRUE(index.book(i, record));
+      EXPECT_EQ(entry.pathOff, record.pathOff);
+      texts.push_back(entry.length == library::TEXT_PENDING_LENGTH ? "<pending>" : text);
+    }
+    return texts;
+  }
+
+  // Makes the published index one from before the search texts, whose header was four bytes shorter.
+  void withoutSearchTexts() const {
+    std::string bytes;
+    {
+      std::ifstream in(at("library.bin"), std::ios::binary);
+      bytes.assign(std::istreambuf_iterator<char>(in), {});
+    }
+    library::Header header{};
+    ASSERT_GE(bytes.size(), sizeof(header));
+    std::memcpy(&header, bytes.data(), sizeof(header));
+    bytes.resize(header.blobOff + header.blobLen);
+    header.searchText = 0;
+    constexpr uint32_t SHORTER = sizeof(header) - library::HEADER_WITHOUT_TEXTS;
+    header.recordsOff -= SHORTER;
+    header.newOff -= SHORTER;
+    header.authorsOff -= SHORTER;
+    header.authorBooksOff -= SHORTER;
+    header.blobOff -= SHORTER;
+    std::ofstream out(at("library.bin"), std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(&header), library::HEADER_WITHOUT_TEXTS);
+    out.write(bytes.data() + sizeof(header), static_cast<std::streamsize>(bytes.size() - sizeof(header)));
+  }
+
   // Publishes `records` in identity order, as a join leaves them.
   bool publish(std::vector<library::BookRecord> records, const uint32_t buildGen = 1, BuildArena* arena = nullptr,
                const bool partial = false) const {
     std::sort(records.begin(), records.end(),
               [](const library::BookRecord& a, const library::BookRecord& b) { return a.identity < b.identity; });
     writeAll(at("records.bin"), records);
+    writeTexts(records);
     LibraryPublish::Input in;
     in.recordsPath = at("records.bin");
     in.pathsPath = at("paths.bin");
     in.namesPath = at("names.bin");
+    in.textsPath = at("texts.bin");
+    in.textIndexPath = at("textindex.bin");
     in.bookCount = static_cast<uint16_t>(records.size());
     in.buildGen = buildGen;
     in.acceptRules = 1;
@@ -126,4 +199,6 @@ class LibraryIndexFixture : public ::testing::Test {
   }
 
   std::string dir_;
+  std::map<uint32_t, std::string> texts_;
+  std::set<uint32_t> unasked_;
 };

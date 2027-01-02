@@ -28,6 +28,8 @@ class LibraryJoinTest : public LibraryIndexFixture {
     in.resolveAll = resolveAll;
     in.recordsPath = at("records.bin");
     in.namesPath = at("names.bin");
+    in.textsPath = at("texts.bin");
+    in.textIndexPath = at("textindex.bin");
     BuildArena framebuffer(48000);
     LibraryJoin::Result result;
     EXPECT_TRUE(LibraryJoin::join(in, framebuffer, result));
@@ -81,7 +83,10 @@ class LibraryJoinTest : public LibraryIndexFixture {
     in.recordsPath = at("records.bin");
     in.pathsPath = at("paths.bin");
     in.namesPath = at("names.bin");
+    in.textsPath = at("texts.bin");
+    in.textIndexPath = at("textindex.bin");
     in.bookCount = static_cast<uint16_t>(joined().size());
+    in.carriedTextBytes = result.textsBytes;
     in.buildGen = result.buildGen;
     BuildArena framebuffer(48000);
     return LibraryPublish::publish(in, framebuffer, at("library.bin"));
@@ -138,6 +143,86 @@ TEST_F(LibraryJoinTest, AChangedSidecarResolvesAgainButKeepsFirstSeen) {
   const auto result = join({staged("/Mort.epub", 100, 0, 6)});
   EXPECT_EQ(result.pending, 1);
   EXPECT_EQ(joined()[0].firstSeen, 3u);
+}
+
+// What a search finds a book by goes with the book, as its author does.
+TEST_F(LibraryJoinTest, SearchTextsAreCarriedByIdentity) {
+  addName("Terry Pratchett");
+  std::vector<library::BookRecord> books;
+  for (int i = 0; i < 300; ++i) {
+    const std::string path = "/Old/b" + std::to_string(i) + ".epub";
+    books.push_back(book(path, "Terry Pratchett"));
+    says(path, "Title " + std::to_string(i) + std::string(i % 90, 'x') + "\nTerry Pratchett");
+  }
+  ASSERT_TRUE(publish(books));
+  std::vector<library::StagedBook> walked;
+  for (int i = 0; i < 300; i += 3) walked.push_back(staged("/New/b" + std::to_string(i) + ".epub"));
+  walked.push_back(staged("/New/fresh.epub"));
+  const auto result = join(walked);
+  EXPECT_EQ(result.pending, 1);
+  ASSERT_TRUE(publishJoined(result));
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(at("library.bin")));
+  const auto texts = textsOf(index);
+  ASSERT_EQ(texts.size(), 101u);
+  for (uint16_t i = 0; i < 101; ++i) {
+    const std::string path = pathOf(index, i);
+    const auto said = texts_.find(identityAt(path));
+    EXPECT_EQ(texts[i], said != texts_.end() ? said->second : "<pending>") << path;
+  }
+}
+
+TEST_F(LibraryJoinTest, TwoCopiesOfABookBothKeepItsSearchText) {
+  addName("Terry Pratchett");
+  says("/Mort.epub", "Mort\nTerry Pratchett");
+  says("/Eric.epub", "Eric\nTerry Pratchett");
+  ASSERT_TRUE(publish({book("/Mort.epub", "Terry Pratchett"), book("/Eric.epub", "Terry Pratchett")}));
+  const auto result = join({staged("/Mort.epub"), staged("/Copy/Mort.epub"), staged("/Eric.epub")});
+  EXPECT_EQ(result.pending, 0);
+  ASSERT_TRUE(publishJoined(result));
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(at("library.bin")));
+  auto texts = textsOf(index);
+  std::sort(texts.begin(), texts.end());
+  EXPECT_EQ(texts,
+            (std::vector<std::string>{"Eric\nTerry Pratchett", "Mort\nTerry Pratchett", "Mort\nTerry Pratchett"}));
+}
+
+TEST_F(LibraryJoinTest, AChangedSidecarAndARefreshLookTheSearchTextUpAgain) {
+  addName("Terry Pratchett");
+  says("/Mort.epub", "Mort");
+  auto mort = book("/Mort.epub", "Terry Pratchett");
+  mort.sidecarSig = 5;
+  ASSERT_TRUE(publish({mort}));
+  EXPECT_EQ(join({staged("/Mort.epub", 100, 0, 5)}).pending, 0);
+  EXPECT_EQ(join({staged("/Mort.epub", 100, 0, 6)}).pending, 1);
+  EXPECT_EQ(join({staged("/Mort.epub", 100, 0, 5)}, /*resolveAll=*/true).pending, 1);
+}
+
+TEST_F(LibraryJoinTest, ABookWhoseSearchTextWasNotLookedUpYetStaysPending) {
+  addName("Terry Pratchett");
+  saysNothingYet("/Mort.epub");
+  ASSERT_TRUE(publish({book("/Mort.epub", "Terry Pratchett"), book("/Eric.epub", "Terry Pratchett")}));
+  EXPECT_EQ(join({staged("/Mort.epub"), staged("/Eric.epub")}).pending, 1) << "Eric says nothing of itself: known";
+}
+
+// The index a firmware without the search by title left: its books are looked up for their search texts, and keep
+// their author and when they were first seen, so New does not reshuffle.
+TEST_F(LibraryJoinTest, AnIndexFromBeforeTheSearchTextsKeepsAllElse) {
+  addName("Terry Pratchett");
+  ASSERT_TRUE(publish({book("/Mort.epub", "Terry Pratchett", 0, 3), book("/Eric.epub", "Terry Pratchett", 0, 7)}, 7));
+  withoutSearchTexts();
+  const auto result = join({staged("/Mort.epub"), staged("/Eric.epub")});
+  EXPECT_EQ(result.pending, 2);
+  EXPECT_EQ(result.buildGen, 7u);
+  for (const auto& record : joined()) {
+    EXPECT_EQ(record.authorHash, LibraryKeys::authorHash("Terry Pratchett"));
+    EXPECT_EQ(record.firstSeen, record.identity == identityAt("/Mort.epub") ? 3u : 7u);
+  }
+  ASSERT_TRUE(publishJoined(result));
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(at("library.bin")));
+  EXPECT_EQ(textsOf(index), (std::vector<std::string>{"<pending>", "<pending>"}));
 }
 
 TEST_F(LibraryJoinTest, AnUnpairedSidecarAlwaysResolvesAgain) {
@@ -283,6 +368,8 @@ TEST_F(LibraryJoinTest, AReadErrorInThePreviousIndexFailsTheJoin) {
   in.previousPath = at("library.bin");
   in.recordsPath = at("records.bin");
   in.namesPath = at("names.bin");
+  in.textsPath = at("texts.bin");
+  in.textIndexPath = at("textindex.bin");
   BuildArena framebuffer(48000);
   LibraryJoin::Result result;
   HalFile::failOneReadFrom = static_cast<long>(sizeof(library::Header) + sizeof(library::BookRecord));
@@ -302,6 +389,8 @@ TEST_F(LibraryJoinTest, AJoinAtTheCapFitsTheFramebuffer) {
   in.previousPath = at("library.bin");
   in.recordsPath = at("records.bin");
   in.namesPath = at("names.bin");
+  in.textsPath = at("texts.bin");
+  in.textIndexPath = at("textindex.bin");
   // The staged books alone take 32,000 bytes; the stream buffers come from the heap when nothing is
   // left, and from the framebuffer's free room when it has some.
   BuildArena stagedOnly(library::MAX_BOOKS * sizeof(library::StagedBook));
@@ -336,6 +425,8 @@ TEST_F(LibraryJoinTest, RemakingTheKeysOfAFullCardFitsTheFramebuffer) {
   in.previousPath = at("library.bin");
   in.recordsPath = at("records.bin");
   in.namesPath = at("names.bin");
+  in.textsPath = at("texts.bin");
+  in.textIndexPath = at("textindex.bin");
   BuildArena short1(48000 - 1);
   LibraryJoin::Result result;
   ASSERT_TRUE(LibraryJoin::join(in, short1, result));

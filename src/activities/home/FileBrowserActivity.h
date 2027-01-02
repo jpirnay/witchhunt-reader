@@ -102,6 +102,7 @@ class FileBrowserActivity final : public UiListActivity {
   std::unique_ptr<LibraryBuilder> libraryBuilder;
   uint32_t libraryBuildGeneration = 0;
   unsigned long libraryBuildStartMs = 0;  // for the build's log lines
+  [[nodiscard]] bool showsIndex() const;
   void startLibraryBuildIfStale();
   void startLibraryBuild(bool resolveAll);
   void refreshLibrary();

@@ -44,8 +44,8 @@ truncates the file in place.
 | `fileindex/<hash>.idx` | `FileIndex` | `INDEX_VERSION` (2) | A large folder's sorted listing, magic `CPFI`, one per folder and view; `<hash>` is FNV-1a 64 of the folder's path, with the view's filter id (`FileBrowserModel::indexFilter()`) folded in for every view but Books |
 | `fileindex/runs.a`, `fileindex/runs.b` | `FileIndex` | none (scratch) | Sorted runs of a folder's sort keys while its `.idx` is built: one run when the heap holds every key, else runs merged pass by pass |
 | `fileindex/ties.a`, `fileindex/ties.b` | `FileIndex` | none (scratch) | Temporary external-sort tie-breaking run files written while building a folder's `.idx` |
-| `search_0/*.row` | `FoundRows` (`FileBrowserModel`) | none (scratch) | The matches of a **Search** in a folder, a `u32` row number each, once there are more than 64. One file per kind of browser (`library`, `files`, `firmware`, `folders`), removed as the search ends |
-| `search_0/*.pth`, `search_0/*.idx` | `FoundPaths` (`FileBrowserModel`) | none (scratch) | The matches of a **Search all folders**: per path a `u16` length and the path below the folder searched; and where each starts, a `u32` each, once there are more than 64 |
+| `search_0/*.row` | `FoundRows` (`FileBrowserModel`) | none (scratch) | The matches of a **Search** in a folder, a `u32` row number each, once there are more than 64. One file per kind of browser (`library`, `files`, `firmware`, `folders`), removed as the search ends. `titled.row`, while such a search runs: a hash of the filename of each book found by its title |
+| `search_0/*.pth`, `search_0/*.idx` | `FoundPaths` (`FileBrowserModel`) | none (scratch) | The matches of a **Search all folders**: per path its `u16` length and that of its note, the path below the folder searched, and the note (title and author, for a book found by those); and where each starts, a `u32` each, once there are more than 64. Those the book index finds are in `titled.pth` and `titled.idx` |
 | `fonts/<Family>/<Family>_<size>.cpfont` | Font Manager, web upload | `CPFONT_VERSION` (4) in `lib/EpdFont/SdCardFont.cpp` | SD fonts; one of another version is refused. Downloads are staged in `<Family>__staging/` and swapped in. See [contributing/font-cache-structures.md](contributing/font-cache-structures.md) |
 | `font_names.bin` | `FontFamilyNames` (`SdCardFontRegistry`) | none | The names of the card's font families in alphabetical order, once they no longer fit in memory: [below](#font_namesbin) |
 | `hyphenation/hyph-<code>.cphyph` | Font Manager | `hyphpack::kVersion` (1) | One language's hyphenation pack, magic `CPHY`: [below](#hyphenation-packs-cphy-and-the-store-whhs). The same file in CrossInk's `/.crossink/hyphenation/` is read when this folder lacks it |
@@ -665,12 +665,13 @@ that do not fit the file, make it invalid, and a build replaces it.
 
 | Section | Layout |
 |---|---|
-| Header, 48 B | magic `WLIB`; `u8` version (3); `u8` flags (bit 0: partial, the card held more than 2,000 books); `u8` acceptRules (bit 0: the *Show Hidden Files* setting the walk used; bits 1-7: the revision of what the walk always leaves out, now 2: 1 added `holdsNoBooks` at any depth, 2 the firmware's own files at the root); `u8` authorKeys, the revision of how the author hashes were made (`library::AUTHOR_KEYS_REVISION`, now 1; 0, the byte's value before it was used, hashed the name as written); `u32` buildGen; `u16` bookCount, authorCount, newCount; `u16` reserved; `u32` offsets of the five sections below; `u32` blob length; `u32` newestDate, the newest date among the books and the folders the walk listed (0 for none) |
+| Header, 52 B | magic `WLIB`; `u8` version (3); `u8` flags (bit 0: partial, the card held more than 2,000 books; bit 1: unfinished, published while the build still had books to look up); `u8` acceptRules (bit 0: the *Show Hidden Files* setting the walk used; bits 1-7: the revision of what the walk always leaves out, now 2: 1 added `holdsNoBooks` at any depth, 2 the firmware's own files at the root); `u8` authorKeys, the revision of how the author hashes were made (`library::AUTHOR_KEYS_REVISION`, now 1; 0, the byte's value before it was used, hashed the name as written); `u32` buildGen; `u16` bookCount, authorCount, newCount; `u16` searchText, the revision of how the search texts were made (`library::SEARCH_TEXT_REVISION`, 1; 0: there are none); `u32` offsets of the first five sections below; `u32` blob length; `u32` newestDate, the newest date among the books and the folders the walk listed (0 for none); `u32` length of the search texts |
 | Records | bookCount × 24 B, **in identity order**: `u32` identity, authorHash, date (FAT `date << 16 \| time`), pathOff, sidecarSig, firstSeen |
 | New | newCount (≤ 10) × `u16` record index, newest first |
 | Authors | authorCount × 12 B, **in sort-key order**: `u32` hash, nameOff; `u16` firstBook, count |
 | Author books | bookCount × `u16` record index; an author's books are the slots `[firstBook, firstBook + count)` |
 | Blob | Strings, each a `u16` length then that many bytes: book paths; for each author its name as the books spell it, then its filing name ("Pratchett, Terry") |
+| Search texts | Right behind the blob, one a book **in the records' order**: `u32` pathOff; `u16` length, `0xFFFF` for a book not looked up yet; then the text (≤ 512 B): title, authors and series, a line each |
 
 `pathOff` and `nameOff` count from the start of the blob. A book's identity is FNV-1a of its file
 name, lower-cased, and its size (`LibraryKeys::bookIdentity`), so a book moved to another folder keeps
@@ -686,14 +687,18 @@ the name the index stores.
 Reserved author hashes: `0`, no author ("Unknown author"); `0xFFFFFFFF`, not known yet ("Not yet
 indexed"). Reserved sidecar signatures: `0`, no sidecar; `0xFFFFFFFF`, a sidecar the walk could not
 pair with its book (its folder held more than `LibraryBuilder::MAX_SIDECARS` sidecars). Version 1 stored
-an author's folded sort key where version 2 stores its filing name; version 3 adds `newestDate`.
+an author's folded sort key where version 2 stores its filing name; version 3 adds `newestDate`. The search texts
+came later, without a new version: an index from before them has searchText 0 and a 48-byte header, is read as it is,
+and its books are looked up for their texts by the next build.
 
 A build publishes the index as soon as the walk is joined, with the authors it does not know yet as
-`0xFFFFFFFF`, then looks them up one book per step and publishes again every 100 (`Config::republishEvery`)
+`0xFFFFFFFF`, then looks them and the search texts up one book per step and publishes again every 100 (`Config::republishEvery`)
 and at the end. Its working files sit beside the index and are removed when the build finishes:
 `stage.bin` (16 B per book: identity, date, sidecarSig, pathOff), `paths.bin` (the paths),
-`records.bin` (the joined records) and `names.bin` (per author: `u32` hash, `u8` flags with bit 0 set
-when the filing name came from a file-as, then the name and filing name as blob strings). A publish
+`records.bin` (the joined records), `names.bin` (per author: `u32` hash, `u8` flags with bit 0 set
+when the filing name came from a file-as, then the name and filing name as blob strings), `texts.bin` (the search texts
+as blob strings) and `textindex.bin` (per book: `u32` pathOff, and `u32` where its text starts in `texts.bin`,
+`0xFFFFFFFF` for none yet). A publish
 also writes `library.bin.names`, the author strings, and removes it when done.
 
 ## `content-changed`
