@@ -40,6 +40,7 @@ struct Word {
   std::string text;
   int32_t fontId;  // 0: the block's
   TextScale scale;
+  EpdFontFamily::Style style;
 };
 
 struct BackupFontPipeline : testing::Test {
@@ -63,6 +64,7 @@ struct BackupFontPipeline : testing::Test {
     GfxRenderer::lacks = lacks;
   }
   void TearDown() override {
+    GfxRenderer::partialItalic = false;
     GfxRenderer::lacks = nullptr;
     fs::remove_all(work);
   }
@@ -83,7 +85,8 @@ struct BackupFontPipeline : testing::Test {
   static void take(const TextBlock& block, std::vector<Word>& out) {
     for (uint16_t w = 0; w < block.wordCount(); ++w) {
       const TextBlock::WordFont* font = block.wordFont(w);
-      out.push_back({std::string(block.wordText(w)), font ? font->fontId : 0, font ? font->scale : TextScale()});
+      out.push_back({std::string(block.wordText(w)), font ? font->fontId : 0, font ? font->scale : TextScale(),
+                     block.wordStyle(w)});
     }
   }
 
@@ -240,4 +243,18 @@ TEST_F(BackupFontPipeline, AChosenFamilyIsAnotherLayoutThanWithoutItAndThanAlone
   q.backupFonts = &alone;
   EXPECT_NE(Section::layoutFingerprintFor(q), Section::layoutFingerprintFor(p));
   EXPECT_NE(Section::layoutFingerprintFor(q), Section::layoutFingerprintFor(params(false)));
+}
+
+TEST_F(BackupFontPipeline, NativeFallbackSurvivesASectionRoundTrip) {
+  GfxRenderer::partialItalic = true;
+  auto p = params(true);
+  p.backupFonts = &chosenToo;
+  p.fontSizeLadder.setNative(0x100, 32 * 64, 10, 120);
+  const auto result = words("<p><i>A臺B</i> <b><i>C臺D</i></b></p>", p);
+  ASSERT_EQ(6u, result.size());
+  const int styles[] = {2, 0, 2, 3, 1, 3};
+  for (size_t i = 0; i < result.size(); ++i) {
+    EXPECT_EQ(styles[i], result[i].style) << result[i].text;
+    EXPECT_EQ(0, result[i].fontId);
+  }
 }
